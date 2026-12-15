@@ -4,6 +4,12 @@ Rogue is an independent Android player for YouTube Music. Search as you type, bu
 
 [Build the app](#build-the-app) · [Product roadmap](ROADMAP.md) · [Report an issue](https://github.com/MrCrafter32/rogue-music/issues)
 
+## Screenshots
+
+| Search | Now Playing | Queue |
+| :---: | :---: | :---: |
+| ![Album results for Fred again..](docs/screenshots/search.png) | ![Playing ten by Fred again.. and Jozzy with a background drawn from its cover](docs/screenshots/now-playing.png) | ![The active song highlighted in the queue with Autoplay enabled](docs/screenshots/queue.png) |
+
 ## Listening with Rogue
 
 - **Search** for songs, albums, artists, and playlists without signing in. Open a song’s menu to play it next or add it to the end of the queue.
