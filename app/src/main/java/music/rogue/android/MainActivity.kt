@@ -313,6 +313,14 @@ private fun RogueMusic(
                         val recentSearches by model.recentSearches.collectAsStateWithLifecycle()
                         val liveSuggestions by model.liveSuggestions.collectAsStateWithLifecycle()
                         val query = searchInput.text.trim()
+                        val explore by account.explore.collectAsStateWithLifecycle()
+                        val charts by account.charts.collectAsStateWithLifecycle()
+                        LaunchedEffect(query.isEmpty()) {
+                            if (query.isEmpty()) {
+                                if (explore.sections.isEmpty()) account.loadExplore()
+                                if (charts.sections.isEmpty()) account.loadCharts()
+                            }
+                        }
                         val suggestions = recentSearches.filter {
                             query.isEmpty() || (!it.equals(query, ignoreCase = true) && it.contains(query, ignoreCase = true))
                         }.take(if (query.isEmpty()) 12 else 3)
@@ -383,25 +391,27 @@ private fun RogueMusic(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { submit() }),
                             )
-                            Spacer(Modifier.height(6.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(listOf(null) + SearchCategory.entries) { category ->
-                                    FilterChip(
-                                        selected = searchCategory == category,
-                                        border = null,
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Color.White.copy(alpha = .06f),
-                                            selectedContainerColor = Color.White.copy(alpha = .17f),
-                                            selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-                                        ),
-                                        label = { Text(category?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Songs") },
-                                        onClick = {
-                                            if (searchCategory != category) {
-                                                searchCategory = category
-                                                submit()
-                                            }
-                                        },
-                                    )
+                            if (query.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(listOf(null) + SearchCategory.entries) { category ->
+                                        FilterChip(
+                                            selected = searchCategory == category,
+                                            border = null,
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = Color.White.copy(alpha = .06f),
+                                                selectedContainerColor = Color.White.copy(alpha = .17f),
+                                                selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                            ),
+                                            label = { Text(category?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Songs") },
+                                            onClick = {
+                                                if (searchCategory != category) {
+                                                    searchCategory = category
+                                                    submit()
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                             Box(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.Center) {
@@ -436,6 +446,12 @@ private fun RogueMusic(
                                         }.padding(vertical = 12.dp),
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
+                                }
+                            }
+                            if (query.isEmpty()) {
+                                searchDiscoveryShelves(explore, charts, play, openCollection) {
+                                    account.loadExplore()
+                                    account.loadCharts()
                                 }
                             }
                             if (providerSuggestions.isNotEmpty()) {

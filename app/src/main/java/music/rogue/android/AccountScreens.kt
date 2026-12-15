@@ -203,6 +203,66 @@ private fun rememberHomeArtwork(
     return artwork
 }
 
+private val globalChart = AccountCollection(GLOBAL_CHART_ID, "Top 100 Music Videos Global", "YouTube Charts", null)
+
+private fun globalChartPreview(charts: MusicList): MusicSection? {
+    val tracks = charts.sections.asSequence().flatMap { it.items.asSequence() }
+        .filterIsInstance<MusicItem.Song>().take(12).toList()
+    return if (tracks.isEmpty()) null else MusicSection("Trending globally", tracks)
+}
+
+internal fun LazyListScope.searchDiscoveryShelves(
+    explore: MusicList,
+    charts: MusicList,
+    onPlay: (Track) -> Unit,
+    onOpen: (AccountCollection) -> Unit,
+    retry: () -> Unit,
+) {
+    val navigation = explore.sections.flatMap { it.items }.filterIsInstance<MusicItem.Collection>()
+        .associateBy { it.collection.id }
+    val moods = explore.sections.firstOrNull { section ->
+        section.items.any {
+            it is MusicItem.Collection && it.collection.id.startsWith("FEmusic_moods_and_genres_category:")
+        }
+    }
+    val shelves = listOf(
+        Triple("Moods & genres", moods, navigation["FEmusic_moods_and_genres"]?.collection),
+        Triple("Trending globally", globalChartPreview(charts), globalChart),
+        Triple("New releases", explore.sections.firstOrNull { it.title == "New albums & singles" },
+            navigation["FEmusic_new_releases"]?.collection),
+    )
+    for ((title, shelf, destination) in shelves) {
+        if (shelf == null && destination == null) continue
+        item(key = "discovery:$title") {
+            Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    if (destination != null) {
+                        TextButton(onClick = { onOpen(destination) }) { Text("See all") }
+                    }
+                }
+                if (shelf != null) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(shelf.items) { entry ->
+                        val open = { openItem(entry, onPlay, onOpen) }
+                        if (entry is MusicItem.Collection && entry.collection.id.startsWith("FEmusic_")) {
+                            FilterChip(selected = false, onClick = open, label = { Text(entry.collection.title) })
+                        } else {
+                            Column(Modifier.width(128.dp).clickable(onClick = open),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ItemArt(entry.artwork(), Modifier.size(128.dp))
+                                ItemLabel(entry)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (explore.error != null || charts.error != null) {
+        item(key = "discovery-retry") { TextButton(onClick = retry) { Text("Retry discovery") } }
+    }
+}
+
 @Composable
 fun AccountLibrary(
     model: AccountModel,
@@ -610,7 +670,9 @@ private fun LazyListScope.accountRows(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ItemArt(item.artwork(), Modifier.size(52.dp))
+                if (item !is MusicItem.Collection || !item.collection.id.startsWith("FEmusic_")) {
+                    ItemArt(item.artwork(), Modifier.size(52.dp))
+                }
                 ItemLabel(item, Modifier.weight(1f))
             }
         }

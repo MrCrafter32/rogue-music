@@ -26,6 +26,7 @@ import music.rogue.core.accountPlaylistTargets
 import music.rogue.core.publicMusicBrowse
 
 internal const val YOUTUBE_MUSIC_ORIGIN = "https://music.youtube.com"
+internal const val GLOBAL_CHART_ID = "VLPL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM"
 
 enum class LibraryKind(val title: String, val browseId: String) {
     LIKES("Liked songs", "VLLM"),
@@ -64,6 +65,18 @@ class AccountModel(application: Application) : AndroidViewModel(application) {
     val status = mutableStatus.asStateFlow()
     private val mutableHome = MutableStateFlow(MusicList())
     val home = mutableHome.asStateFlow()
+    private val mutableExplore = MutableStateFlow(MusicList())
+    val explore = mutableExplore.asStateFlow()
+    private val mutableCharts = MutableStateFlow(MusicList())
+    val charts = mutableCharts.asStateFlow()
+
+    fun loadCharts() {
+        load(mutableCharts, GLOBAL_CHART_ID, more = false, allowGuest = true, publicFeed = true)
+    }
+
+    fun loadExplore(more: Boolean = false) {
+        load(mutableExplore, "FEmusic_explore", more, allowGuest = true, publicFeed = true)
+    }
     private val libraryPages = LibraryKind.entries.associateWith { MutableStateFlow(MusicList()) }
     private val mutableCollection = MutableStateFlow<AccountCollection?>(null)
     val collection = mutableCollection.asStateFlow()
@@ -151,7 +164,9 @@ class AccountModel(application: Application) : AndroidViewModel(application) {
     fun loadCollection(more: Boolean = false) {
         val item = collection.value ?: return
         val album = item.id.startsWith("MPRE") || item.id.startsWith("VLOLAK5uy_")
-        load(mutableDetail, item.id, more, complete = album, allowGuest = true)?.let { collectionRequest = it }
+        load(mutableDetail, item.id, more, complete = album, allowGuest = true,
+            publicFeed = item.id.startsWith("FEmusic_") || item.id == GLOBAL_CHART_ID,
+        )?.let { collectionRequest = it }
     }
 
     internal suspend fun playlistTargets(videoId: String) = withAccount { accountPlaylistTargets(it, videoId) }
@@ -196,11 +211,12 @@ class AccountModel(application: Application) : AndroidViewModel(application) {
     private fun load(
         target: MutableStateFlow<MusicList>, id: String, more: Boolean, complete: Boolean = false,
         allowGuest: Boolean = false,
+        publicFeed: Boolean = id.startsWith("FEmusic_") && allowGuest,
     ): Job? {
         if (!status.value.connected && !allowGuest) return null
         val previous = target.value
         if (previous.loading || (more && previous.next == null)) return null
-        val cookie = if (status.value.connected) sessionCookie() else null
+        val cookie = if (status.value.connected && !publicFeed) sessionCookie() else null
         if (cookie == null && !allowGuest) {
             clearAccount("Your YouTube Music session has ended. Sign in again to reload your account.")
             return null

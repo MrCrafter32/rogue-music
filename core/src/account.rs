@@ -90,7 +90,11 @@ pub fn account_music_browse(
 pub fn public_music_browse(
     id: String, page: Option<String>, visitor_data: Option<String>,
 ) -> Result<MusicPage, AccountError> {
-    if !["MPRE", "VLPL", "VLRD", "VLOLAK", "UC"].iter().any(|prefix| id.starts_with(prefix)) {
+    if !["MPRE", "VLPL", "VLRD", "VLOLAK", "UC"].iter().any(|prefix| id.starts_with(prefix))
+        && !matches!(id.as_str(), "FEmusic_explore" | "FEmusic_charts" |
+            "FEmusic_moods_and_genres" | "FEmusic_new_releases" | "FEmusic_new_releases_albums")
+        && !id.strip_prefix("FEmusic_moods_and_genres_category:").is_some_and(|params| !params.is_empty())
+    {
         return Err(AccountError::Response);
     }
     browse(None, id, page, visitor_data)
@@ -99,14 +103,18 @@ pub fn public_music_browse(
 fn browse(
     session: Option<&str>, id: String, page: Option<String>, visitor_data: Option<String>,
 ) -> Result<MusicPage, AccountError> {
+    let mood_params = id.strip_prefix("FEmusic_moods_and_genres_category:");
     let mut body = json!({
-        "browseId": id,
+        "browseId": if mood_params.is_some() { "FEmusic_moods_and_genres_category" } else { id.as_str() },
         "context": {"client": {
             "clientName": "WEB_REMIX",
             "clientVersion": CLIENT_VERSION,
             "hl": "en"
         }}
     });
+    if let Some(params) = mood_params {
+        body["params"] = json!(params);
+    }
     let mut url = reqwest::Url::parse(&format!("{MUSIC_ORIGIN}/youtubei/v1/browse?alt=json"))
         .map_err(|_| AccountError::Response)?;
     if let Some(page) = page.as_deref() {
@@ -671,6 +679,20 @@ fn collect_music_sections(node: &Value, sections: &mut Vec<MusicSection>) {
 }
 
 pub(crate) fn music_item(entry: &Value) -> Option<MusicItem> {
+    if let Some(button) = entry.get("musicNavigationButtonRenderer") {
+        let title = text(&button["buttonText"]);
+        let browse = button.pointer("/clickCommand/browseEndpoint")?;
+        let id = match browse["browseId"].as_str()? {
+            "FEmusic_moods_and_genres_category" => {
+                format!("FEmusic_moods_and_genres_category:{}", browse["params"].as_str()?)
+            }
+            id @ ("FEmusic_charts" | "FEmusic_moods_and_genres" | "FEmusic_new_releases") => id.to_owned(),
+            _ => return None,
+        };
+        return Some(MusicItem::Collection {
+            collection: AccountCollection { id, title, subtitle: String::new(), artwork_url: None },
+        });
+    }
     if let Some(row) = entry.get("musicTwoRowItemRenderer") {
         let title = text(&row["title"]);
         let subtitle = text(&row["subtitle"]);
