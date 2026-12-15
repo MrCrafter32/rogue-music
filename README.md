@@ -1,8 +1,11 @@
 # Rogue Music
 
+[![GitHub stars](https://img.shields.io/github/stars/MrCrafter32/rogue-music?style=flat)](https://github.com/MrCrafter32/rogue-music/stargazers)
+![README views](https://komarev.com/ghpvc/?username=MrCrafter32-rogue-music&label=README%20views&color=526ba6)
+
 Rogue is an independent Android player for YouTube Music. Search as you type, build a queue, and scroll from the album cover into synced karaoke lyrics. The animated background takes its colors from the current artwork.
 
-[Build the app](#build-the-app) · [Product roadmap](ROADMAP.md) · [Report an issue](https://github.com/MrCrafter32/rogue-music/issues)
+[Download the latest APK](https://github.com/MrCrafter32/rogue-music/releases/latest) · [Build the app](#build-the-app) · [Product roadmap](ROADMAP.md) · [Report an issue](https://github.com/MrCrafter32/rogue-music/issues)
 
 ## Screenshots
 
@@ -66,5 +69,9 @@ Open **Account** and choose **Sign in with YouTube Music**. Google handles sign-
 Rogue stores playback state and preferences on the device. Enabled lyrics providers receive track information to find matching lyrics. Keep cookies, session headers, and private account details out of bug reports.
 
 Rogue is an independent project unaffiliated with Google or YouTube. Stream availability, account responses, and lyrics coverage depend on external services. When reporting playback issues, include the device, Android version, build variant, and steps to reproduce.
+
+## Star history
+
+[![Rogue Music GitHub stars over time](https://api.star-history.com/svg?repos=MrCrafter32/rogue-music&type=Date)](https://www.star-history.com/#MrCrafter32/rogue-music&Date)
 
 [Material Symbols license](app/src/main/assets/licenses/material-symbols.txt)
