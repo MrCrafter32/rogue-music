@@ -338,6 +338,8 @@ fun AccountCollectionScreen(
     ready: Boolean,
     onEnqueue: (Track, Boolean) -> Unit,
     listState: LazyListState,
+    onRadio: (Track) -> Unit,
+    loadingRadio: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val collection by model.collection.collectAsStateWithLifecycle()
@@ -383,6 +385,12 @@ fun AccountCollectionScreen(
                 detail.reportedTrackCount?.let { total ->
                     val count = if (tracks.size.toUInt() == total) "$total tracks" else "${tracks.size} of $total tracks"
                     Text(count, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                if (isArtist && tracks.isNotEmpty()) {
+                    Button(onClick = { onRadio(tracks.first()) }, enabled = ready && !loadingRadio,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text(if (loadingRadio) "Loading radio…" else "Start artist radio")
+                    }
                 }
             }
         }

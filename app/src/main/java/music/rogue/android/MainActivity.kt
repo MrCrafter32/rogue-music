@@ -72,6 +72,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,6 +158,8 @@ private fun RogueMusic(
     val player by playback.state.collectAsStateWithLifecycle()
     val skippedTrack by playback.skippedTrack.collectAsStateWithLifecycle()
     val playbackNotices = remember { SnackbarHostState() }
+    val radioScope = rememberCoroutineScope()
+    var loadingRadio by remember { mutableStateOf(false) }
     LaunchedEffect(skippedTrack) {
         skippedTrack?.let {
             playbackNotices.showSnackbar("Skipped “$it”. Couldn't play this track.")
@@ -215,6 +219,26 @@ private fun RogueMusic(
         }
         account.open(collection)
         screen = "collection"
+    }
+    val startRadio: (Track) -> Unit = { seed ->
+        if (player.ready && !loadingRadio) {
+            loadingRadio = true
+            val source = screen
+            radioScope.launch {
+                try {
+                    val suggestions = playback.loadRadio(seed)
+                    if (screen == source && suggestions.isNotEmpty()) {
+                        playback.playCollection(listOf(seed) + suggestions, 0)
+                        if (source != "player") returnFromPlayer = source
+                        screen = "player"
+                    } else if (screen == source) {
+                        playbackNotices.showSnackbar("Couldn't load radio. Try again.")
+                    }
+                } finally {
+                    loadingRadio = false
+                }
+            }
+        }
     }
     LaunchedEffect(playerRequests) {
         if (playerRequests > 0 && screen != "player") {
@@ -276,9 +300,10 @@ private fun RogueMusic(
                             playback.playCollection(tracks, index)
                             screen = "player"
                         }
-                    }, openCollection, player.ready, playback::enqueue, collectionListState)
+                    }, openCollection, player.ready, playback::enqueue, collectionListState, startRadio, loadingRadio)
                 } else if (page == "player" && track != null) {
-                    TrackPlayer(track, player, playback, account, back, openQueue, Modifier.widthIn(max = 960.dp))
+                    TrackPlayer(track, player, playback, account, back, openQueue, Modifier.widthIn(max = 960.dp),
+                        onRadio = { startRadio(track) }, loadingRadio = loadingRadio)
                 } else if (page == "queue") {
                     QueueScreen(player, playback, back, Modifier.widthIn(max = 760.dp))
                 } else {

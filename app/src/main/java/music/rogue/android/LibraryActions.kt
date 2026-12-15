@@ -38,7 +38,7 @@ import music.rogue.core.PlaylistTarget
 import music.rogue.core.Track
 
 @Composable
-internal fun NowPlayingLibraryActions(track: Track, account: AccountModel) {
+internal fun NowPlayingLibraryActions(track: Track, account: AccountModel, onRadio: () -> Unit, loadingRadio: Boolean) {
     var menu by remember(track.videoId) { mutableStateOf(false) }
     var dialog by remember(track.videoId) { mutableStateOf(false) }
     var message by remember(track.videoId) { mutableStateOf<String?>(null) }
@@ -61,6 +61,11 @@ internal fun NowPlayingLibraryActions(track: Track, account: AccountModel) {
             Icon(Icons.Outlined.MoreVert, contentDescription = "Song options")
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text(if (loadingRadio) "Loading radio…" else "Start song radio") },
+                enabled = !loadingRadio,
+                onClick = { menu = false; onRadio() },
+            )
             DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { menu = false; dialog = true })
             DropdownMenuItem(text = { Text("Remove like") }, onClick = { rate(false) })
         }

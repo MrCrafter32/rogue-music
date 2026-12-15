@@ -21,6 +21,8 @@ import music.rogue.core.Track
 import music.rogue.core.LyricsProvider
 import music.rogue.core.ProvidedLyrics
 import music.rogue.core.resolveLyrics
+import music.rogue.core.radioTracks
+import music.rogue.core.SearchException
 import java.util.concurrent.ExecutionException
 
 data class PlaybackState(
@@ -95,6 +97,14 @@ class PlaybackModel(application: Application) : AndroidViewModel(application) {
 
     fun play(track: Track) {
         controller?.sendCustomCommand(PLAY_BROWSE_TRACK, track.toMediaItem().toBundle())
+    }
+
+    suspend fun loadRadio(seed: Track): List<Track> = withContext(Dispatchers.IO) {
+        try {
+            radioTracks(seed.videoId, sessionCookie())
+        } catch (_: SearchException) {
+            emptyList()
+        }
     }
 
     fun enqueue(track: Track, next: Boolean) {

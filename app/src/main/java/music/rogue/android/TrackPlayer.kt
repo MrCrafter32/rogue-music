@@ -90,6 +90,8 @@ fun TrackPlayer(
     onBack: () -> Unit,
     onQueue: () -> Unit,
     modifier: Modifier = Modifier,
+    onRadio: () -> Unit,
+    loadingRadio: Boolean,
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -104,7 +106,7 @@ fun TrackPlayer(
             if (atLyrics) {
                 TextButton(onClick = { scope.launch { list.animateScrollToItem(0) } }) { Text("Album art") }
             }
-            NowPlayingLibraryActions(track, account)
+            NowPlayingLibraryActions(track, account, onRadio, loadingRadio)
         }
         NowPlayingLyrics(track, state, playback, list, Modifier.fillMaxWidth().weight(1f)) {
             Column(Modifier.fillParentMaxHeight(.76f).fillMaxWidth()) {
