@@ -6,9 +6,13 @@ Rogue is an independent Android player for YouTube Music. Search as you type, bu
 
 ## Screenshots
 
-| Search | Now Playing | Queue |
+| Home | Search | Now Playing | Queue |
+| :---: | :---: | :---: | :---: |
+| ![Home feed with music recommendations](docs/screenshots/home.png) | ![Album results for Fred again..](docs/screenshots/search.png) | ![Playing ten by Fred again.. and Jozzy](docs/screenshots/now-playing.png) | ![Current song and upcoming tracks](docs/screenshots/queue.png) |
+
+| Library | Album | Playlist |
 | :---: | :---: | :---: |
-| ![Album results for Fred again..](docs/screenshots/search.png) | ![Playing ten by Fred again.. and Jozzy with a background drawn from its cover](docs/screenshots/now-playing.png) | ![The active song highlighted in the queue with Autoplay enabled](docs/screenshots/queue.png) |
+| ![Liked songs in Library](docs/screenshots/library.png) | ![Avicii Forever album and track list](docs/screenshots/album.png) | ![Pop’s Biggest Hits playlist](docs/screenshots/playlist.png) |
 
 ## Listening with Rogue
 
