@@ -36,7 +36,7 @@ Rogue is an independent project unaffiliated with Google or YouTube. Stream avai
 
 ## Product roadmap
 
-The next priority is reliable listening across long queues, network changes, and app restarts. Later milestones are proposals, ordered by the listening problems they address. Dates depend on device testing and provider support.
+Discovery is the next milestone. Dates depend on device testing and provider support.
 
 ### Available today
 
@@ -45,16 +45,7 @@ The next priority is reliable listening across long queues, network changes, and
 - Artwork-driven themes, synced karaoke lyrics, translation, and configurable lyrics sources
 - Account profile, automatic session checks after Google verification, and playback settings
 
-### Next · Reliability and performance
-
-- [ ] Measure first-scroll frame times across several devices and long playlists. Check that pagination preserves order and never repeats or drops a page.
-- [ ] Exercise manual and Autoplay queues through loss of connectivity, expired streams, and reconnection. Keep the current position and prevent retry loops.
-- [ ] Verify queue restoration after process recreation, removal from Recents, and a device restart.
-- [ ] Test session expiry, canceled verification, and switching between Google profiles. Keep account data isolated.
-
-**Ready when** a repeatable device test covers these cases and records frame timing, track counts, queue order, and playback recovery.
-
-### Then · Discovery
+### Next · Discovery
 
 - [ ] Add search suggestions and recent searches with a clear-history action.
 - [ ] Build artist pages with top songs, albums, and related artists.
