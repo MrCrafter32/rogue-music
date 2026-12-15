@@ -36,7 +36,7 @@ Rogue is an independent project unaffiliated with Google or YouTube. Stream avai
 
 ## Product roadmap
 
-Discovery is the next milestone. Dates depend on device testing and provider support.
+Discovery shipped in v1.1.0. Dates for later milestones depend on device testing and provider support.
 
 ### Available today
 
@@ -45,15 +45,14 @@ Discovery is the next milestone. Dates depend on device testing and provider sup
 - Artwork-driven themes, synced karaoke lyrics, translation, and configurable lyrics sources
 - Account profile, automatic session checks after Google verification, and playback settings
 
-### Next · Discovery
+### Discovery · Shipped in v1.1.0
 
-- [ ] Add search suggestions and recent searches with a clear-history action.
-- [ ] Build artist pages with top songs, albums, and related artists.
-- [ ] Add song and artist radio, moods, and Explore using provider recommendations.
+- [x] Add live search suggestions and recent searches with a clear-history action.
+- [x] Build artist pages with top songs, albums, and related artists.
+- [x] Add song and artist radio using YouTube Music recommendations.
+- [x] Add moods, global trending, and new releases to Search when the query is empty.
 
-**Ready when** listeners can go from a search suggestion to an artist’s catalog and start a radio queue without losing their place.
-
-### Later · Playback and personalization
+### Next · Playback and personalization
 
 - [ ] Add audio quality selection, playback speed, a sleep timer, and equalizer controls.
 - [ ] Evaluate gapless playback, crossfade, and volume normalization against battery use and audio continuity.
