@@ -5,7 +5,7 @@
 
 Rogue is an independent Android player for YouTube Music. Search as you type, build a queue, and scroll from the album cover into synced karaoke lyrics. The animated background takes its colors from the current artwork.
 
-[Download the latest APK](https://github.com/MrCrafter32/rogue-music/releases/latest) · [Build the app](#build-the-app) · [Product roadmap](ROADMAP.md) · [Report an issue](https://github.com/MrCrafter32/rogue-music/issues)
+[Download the latest APK](https://github.com/MrCrafter32/rogue-music/releases/latest) · [Developer guide](docs/DEVELOPMENT.md) · [Product roadmap](#product-roadmap) · [Report an issue](https://github.com/MrCrafter32/rogue-music/issues)
 
 ## Screenshots
 
@@ -26,52 +26,56 @@ Rogue is an independent Android player for YouTube Music. Search as you type, bu
 
 Locking the phone or switching apps keeps playback running. Swiping Rogue away from Recents stops playback and saves the queue and position for the next launch.
 
-## Build the app
-
-Rogue targets ARM64 phones and x86-64 emulators running Android 7.0 or newer. Install Git, JDK 17, Rust with rustup, and the Android SDK. Set `JAVA_HOME` and `ANDROID_HOME`, and make sure Cargo, SDK command-line tools, and platform-tools are on your PATH.
-
-```sh
-git clone https://github.com/MrCrafter32/rogue-music.git
-cd rogue-music
-sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
-rustup target add aarch64-linux-android x86_64-linux-android
-cargo install cargo-ndk --locked
-./gradlew :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-On Windows, use `.\gradlew.bat` in place of `./gradlew`. Connect a device with debugging enabled or start an emulator before installing.
-
-For scrolling and playback tests, run `./gradlew :app:assemblePreview`. The resulting `app/build/outputs/apk/preview/app-preview.apk` uses release settings and the local debug signing key. It is intended for device testing.
-
-## How it works
-
-| Component | Responsibility |
-| --- | --- |
-| [Rust core](core/src) | Search, account browsing, stream resolution, radio queues, and lyrics parsing |
-| [Android app](app/src/main/java/music/rogue/android) | Kotlin and Jetpack Compose screens, artwork, animation, and Android sign-in |
-| [Playback service](app/src/main/java/music/rogue/android/PlaybackService.kt) | Media3 playback, media session controls, retries, and queue restoration |
-| [Gradle build](app/build.gradle.kts) | Cross-compiles Rust with cargo-ndk and generates Kotlin bindings with UniFFI |
-
-### Test the core
-
-Run the unit tests without an Android device. The search example makes a live network request.
-
-```sh
-cargo test --locked --manifest-path core/Cargo.toml --lib
-cargo run --locked --manifest-path core/Cargo.toml --example search -- "Daft Punk One More Time"
-```
-
 ## Account and data
 
-Open **Account** and choose **Sign in with YouTube Music**. Google handles sign-in in an Android WebView. After a verification prompt, return to Rogue so it can confirm the session automatically. Sign out from Account to clear the WebView session.
+Open **Account** and choose **Sign in with YouTube Music**. Google handles sign-in in Rogue. After a verification prompt, return to Rogue so it can confirm the session automatically. Sign out from Account to clear your local sign-in session.
 
 Rogue stores playback state and preferences on the device. Enabled lyrics providers receive track information to find matching lyrics. Keep cookies, session headers, and private account details out of bug reports.
 
 Rogue is an independent project unaffiliated with Google or YouTube. Stream availability, account responses, and lyrics coverage depend on external services. When reporting playback issues, include the device, Android version, build variant, and steps to reproduce.
 
+## Product roadmap
+
+The next priority is reliable listening across long queues, network changes, and app restarts. Later milestones are proposals, ordered by the listening problems they address. Dates depend on device testing and provider support.
+
+### Available today
+
+- Live search and personalized YouTube Music Home and Library
+- Background playback, Android media controls, queue editing, Autoplay, and position restore
+- Artwork-driven themes, synced karaoke lyrics, translation, and configurable lyrics sources
+- Account profile, automatic session checks after Google verification, and playback settings
+
+### Next · Reliability and performance
+
+- [ ] Measure first-scroll frame times across several devices and long playlists. Check that pagination preserves order and never repeats or drops a page.
+- [ ] Exercise manual and Autoplay queues through loss of connectivity, expired streams, and reconnection. Keep the current position and prevent retry loops.
+- [ ] Verify queue restoration after process recreation, removal from Recents, and a device restart.
+- [ ] Test session expiry, canceled verification, and switching between Google profiles. Keep account data isolated.
+
+**Ready when** a repeatable device test covers these cases and records frame timing, track counts, queue order, and playback recovery.
+
+### Then · Discovery
+
+- [ ] Add search suggestions and recent searches with a clear-history action.
+- [ ] Build artist pages with top songs, albums, and related artists.
+- [ ] Add song and artist radio, moods, and Explore using provider recommendations.
+
+**Ready when** listeners can go from a search suggestion to an artist’s catalog and start a radio queue without losing their place.
+
+### Later · Playback and personalization
+
+- [ ] Add audio quality selection, playback speed, a sleep timer, and equalizer controls.
+- [ ] Evaluate gapless playback, crossfade, and volume normalization against battery use and audio continuity.
+- [ ] Add theme choices, background motion controls, and adjustable lyric size and blur.
+
+**Ready when** settings persist across launches and behave consistently in the app and during background playback.
+
+### Research · Offline listening and Android integration
+
+- [ ] Index local music and support playback of user-owned files offline.
+- [ ] Assess downloads for sources that permit offline storage, including storage limits and removal controls.
+- [ ] Explore home screen widgets, shared music links, Bluetooth behavior, and Android Auto compatibility.
+
 ## Star history
 
 [![Rogue Music GitHub stars over time](https://api.star-history.com/svg?repos=MrCrafter32/rogue-music&type=Date)](https://www.star-history.com/#MrCrafter32/rogue-music&Date)
-
-[Material Symbols license](app/src/main/assets/licenses/material-symbols.txt)
