@@ -168,6 +168,7 @@ private fun RogueMusic(
     val homeListState = rememberLazyListState()
     val collection by account.collection.collectAsStateWithLifecycle()
     val collectionListState = key(collection?.id) { rememberLazyListState() }
+    val parentCollections = remember { ArrayDeque<AccountCollection>() }
     val accountStatus by account.status.collectAsStateWithLifecycle()
     var activeTab by rememberSaveable { mutableStateOf("home") }
     var libraryKind by rememberSaveable { mutableStateOf(LibraryKind.LIKES) }
@@ -182,7 +183,13 @@ private fun RogueMusic(
         screen = when (screen) {
             "queue" -> returnFromQueue
             "player" -> returnFromPlayer
-            "collection" -> activeTab
+            "collection" -> {
+                val parent = parentCollections.removeLastOrNull()
+                if (parent == null) activeTab else {
+                    account.open(parent)
+                    "collection"
+                }
+            }
             "signin" -> {
                 account.cancelSignIn()
                 activeTab
@@ -201,6 +208,11 @@ private fun RogueMusic(
         }
     }
     val openCollection = { collection: AccountCollection ->
+        if (screen == "collection") {
+            account.collection.value?.let { parentCollections.addLast(it) }
+        } else {
+            parentCollections.clear()
+        }
         account.open(collection)
         screen = "collection"
     }
@@ -212,7 +224,6 @@ private fun RogueMusic(
     }
     LaunchedEffect(accountStatus.connected) {
         if (accountStatus.connected && screen == "signin") screen = activeTab
-        if (!accountStatus.connected && screen == "collection") screen = activeTab
     }
     BackHandler(enabled = screen != "home", onBack = back)
 
@@ -274,10 +285,37 @@ private fun RogueMusic(
                     Column(
                         modifier = Modifier.widthIn(max = 760.dp).fillMaxSize(),
                     ) {
+                        val recentSearches by model.recentSearches.collectAsStateWithLifecycle()
+                        val liveSuggestions by model.liveSuggestions.collectAsStateWithLifecycle()
+                        val query = searchInput.text.trim()
+                        val suggestions = recentSearches.filter {
+                            query.isEmpty() || (!it.equals(query, ignoreCase = true) && it.contains(query, ignoreCase = true))
+                        }.take(if (query.isEmpty()) 12 else 3)
+                        val providerSuggestions = if (query.isEmpty()) emptyList() else liveSuggestions.filter { live ->
+                            !live.equals(query, ignoreCase = true) && suggestions.none { it.equals(live, ignoreCase = true) }
+                        }
+                        val topArtist = if (searchCategory == SearchCategory.ARTISTS) {
+                            state.collections.firstOrNull { it.title.equals(query, ignoreCase = true) }
+                                ?: state.collections.firstOrNull()
+                        } else null
+                        LaunchedEffect(query, searchCategory, topArtist?.id) {
+                            if (query.isNotEmpty()) listState.requestScrollToItem(0)
+                        }
+                        val openResult: (AccountCollection) -> Unit = { result ->
+                            model.recordSearch(query)
+                            openCollection(result)
+                        }
+                        val chooseSuggestion: (String) -> Unit = { suggestion ->
+                            focus.clearFocus()
+                            searchInput = TextFieldValue(suggestion, androidx.compose.ui.text.TextRange(suggestion.length))
+                            model.recordSearch(suggestion)
+                            model.search(suggestion, searchCategory)
+                        }
                         val submit = {
                             val query = searchInput.text
                             if (query.isNotBlank()) {
                                 focus.clearFocus()
+                                model.recordSearch(query)
                                 model.search(query, searchCategory)
                             }
                         }
@@ -352,6 +390,39 @@ private fun RogueMusic(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 16.dp),
                         ) {
+                            if (topArtist != null) {
+                                item(key = topArtist.id) { CollectionResult(topArtist, openResult) }
+                            }
+                            if (suggestions.isNotEmpty()) {
+                                item(key = "history-heading") {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(if (query.isEmpty()) "Recent searches" else "From recent searches",
+                                            Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                        if (query.isEmpty()) {
+                                            TextButton(onClick = model::clearHistory) { Text("Clear history") }
+                                        }
+                                    }
+                                }
+                                items(suggestions, key = { "recent:$it" }) { suggestion ->
+                                    Text(
+                                        suggestion,
+                                        Modifier.fillMaxWidth().clickable {
+                                            chooseSuggestion(suggestion)
+                                        }.padding(vertical = 12.dp),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                }
+                            }
+                            if (providerSuggestions.isNotEmpty()) {
+                                item(key = "provider-heading") {
+                                    Text("YouTube Music suggestions", style = MaterialTheme.typography.titleSmall)
+                                }
+                                items(providerSuggestions.take(if (topArtist == null) 5 else 3), key = { "provider:$it" }) { suggestion ->
+                                    Text(suggestion, Modifier.fillMaxWidth().clickable {
+                                        chooseSuggestion(suggestion)
+                                    }.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
                             when {
                                 player.error && !player.ready -> item(key = "service-error") {
                                     Text("Couldn't connect to the player.", color = MaterialTheme.colorScheme.error)
@@ -364,20 +435,8 @@ private fun RogueMusic(
                                     Text("No results found. Try a different search.")
                                 }
                                 state.collections.isNotEmpty() -> {
-                                    items(state.collections, key = { it.id }) { result ->
-                                        Row(
-                                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                                .clickable { openCollection(result) }.padding(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            ItemArt(result.artworkUrl, Modifier.size(56.dp))
-                                            Column(Modifier.weight(1f)) {
-                                                Text(result.title, style = MaterialTheme.typography.titleSmall)
-                                                Text(result.subtitle, style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
+                                    items(state.collections.filterNot { it.id == topArtist?.id }, key = { it.id }) { result ->
+                                        CollectionResult(result, openResult)
                                     }
                                 }
                                 state.tracks.isNotEmpty() -> {
@@ -385,7 +444,10 @@ private fun RogueMusic(
                                         TrackRow(
                                             result, enabled = player.ready,
                                             modifier = Modifier.animateItem(fadeInSpec = tween(280), fadeOutSpec = tween(150)),
-                                            onClick = { play(result) },
+                                            onClick = {
+                                                model.recordSearch(query)
+                                                play(result)
+                                            },
                                             onPlayNext = { playback.enqueue(result, next = true) },
                                             onAdd = { playback.enqueue(result, next = false) },
                                         )
@@ -429,6 +491,22 @@ private fun RogueMusic(
                     screen = route
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CollectionResult(result: AccountCollection, open: (AccountCollection) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { open(result) }.padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ItemArt(result.artworkUrl, Modifier.size(56.dp))
+        Column(Modifier.weight(1f)) {
+            Text(result.title, style = MaterialTheme.typography.titleSmall)
+            Text(result.subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

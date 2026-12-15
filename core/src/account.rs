@@ -162,10 +162,15 @@ fn browse(
     );
     collect_music_sections(&data["continuationContents"], &mut sections);
     collect_music_sections(&data["onResponseReceivedActions"], &mut sections);
+    if id.starts_with("UC") {
+        sections = artist_sections(sections);
+    }
     Ok(MusicPage {
         sections,
         next_page: if id == SAVED_PLAYLISTS {
             saved_playlist_next(&data)
+        } else if id.starts_with("UC") {
+            None
         } else if id.starts_with("VL") {
             playlist_track_next(&data)
         } else {
@@ -452,6 +457,8 @@ fn collection_artwork(data: &Value) -> Option<String> {
         .find_map(|section| {
             [
                 &section["musicDetailHeaderRenderer"],
+                &section["musicImmersiveHeaderRenderer"],
+                &section["musicVisualHeaderRenderer"],
                 &section["musicResponsiveHeaderRenderer"],
                 &section["musicEditablePlaylistDetailHeaderRenderer"]["header"]
                     ["musicResponsiveHeaderRenderer"],
@@ -567,6 +574,34 @@ fn is_signed_in(data: &Value) -> bool {
             .flatten()
             .any(|param| param["key"] == "logged_in" && param["value"] == "1"),
     }
+}
+
+fn artist_sections(sections: Vec<MusicSection>) -> Vec<MusicSection> {
+    let mut songs = Vec::new();
+    let mut albums = Vec::new();
+    let mut related = Vec::new();
+    let mut seen = HashSet::new();
+    for section in sections {
+        let top_songs = songs.is_empty();
+        for item in section.items {
+            match &item {
+                MusicItem::Song { .. } if top_songs => songs.push(item),
+                MusicItem::Collection { collection } if collection.id.starts_with("MPRE")
+                    || collection.id.starts_with("VLOLAK5uy_") => {
+                    if seen.insert(collection.id.clone()) { albums.push(item); }
+                }
+                MusicItem::Collection { collection } if collection.id.starts_with("UC") => {
+                    if seen.insert(collection.id.clone()) { related.push(item); }
+                }
+                _ => {}
+            }
+        }
+    }
+    [("Top songs", songs), ("Albums", albums), ("Related artists", related)]
+        .into_iter()
+        .filter(|(_, items)| !items.is_empty())
+        .map(|(title, items)| MusicSection { title: title.to_owned(), items })
+        .collect()
 }
 
 fn collect_music_sections(node: &Value, sections: &mut Vec<MusicSection>) {

@@ -68,27 +68,49 @@ pub fn search_collections(query: String, category: SearchCategory) -> Result<Vec
         .collect())
 }
 
+#[uniffi::export]
+pub fn search_suggestions(query: String) -> Result<Vec<String>, SearchError> {
+    let response = search_request(query, "music/get_search_suggestions", None)?;
+    Ok(response["contents"].as_array().into_iter().flatten()
+        .filter_map(|section| section.pointer("/searchSuggestionsSectionRenderer/contents")?.as_array())
+        .flatten()
+        .filter_map(|item| item.pointer("/searchSuggestionRenderer/navigationEndpoint/searchEndpoint/query")?.as_str())
+        .filter(|query| !query.trim().is_empty())
+        .take(5)
+        .map(str::to_owned)
+        .collect())
+}
+
 fn search_response(query: String, filter: &str) -> Result<Value, SearchError> {
+    search_request(query, "search", Some(filter))
+}
+
+fn search_request(query: String, endpoint: &str, filter: Option<&str>) -> Result<Value, SearchError> {
     let query = query.trim();
     if query.is_empty() {
         return Err(SearchError::EmptyQuery);
     }
 
     let client = http_client().map_err(|_| SearchError::Connection)?;
-    let response = client
-        .post(format!("{MUSIC_ORIGIN}/youtubei/v1/search?alt=json"))
-        .header("Origin", MUSIC_ORIGIN)
-        .header("X-YouTube-Client-Name", "67")
-        .header("X-YouTube-Client-Version", CLIENT_VERSION)
-        .json(&json!({
+    let mut body = json!({
             "context": {"client": {
                 "clientName": "WEB_REMIX",
                 "clientVersion": CLIENT_VERSION,
                 "hl": "en"
-            }},
-            "query": query,
-            "params": filter
-        }))
+            }}
+        });
+    if let Some(filter) = filter {
+        body["query"] = json!(query);
+        body["params"] = json!(filter);
+    } else {
+        body["input"] = json!(query);
+    }
+    let response = client
+        .post(format!("{MUSIC_ORIGIN}/youtubei/v1/{endpoint}?alt=json"))
+        .header("Origin", MUSIC_ORIGIN)
+        .header("X-YouTube-Client-Name", "67")
+        .header("X-YouTube-Client-Version", CLIENT_VERSION)
+        .json(&body)
         .send()
         .map_err(|_| SearchError::Connection)?
         .error_for_status()

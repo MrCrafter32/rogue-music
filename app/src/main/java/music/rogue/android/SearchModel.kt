@@ -1,6 +1,8 @@
 package music.rogue.android
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +18,8 @@ import music.rogue.core.AccountCollection
 import music.rogue.core.SearchCategory
 import music.rogue.core.searchCollections
 import music.rogue.core.searchTracks
+import music.rogue.core.searchSuggestions
+import org.json.JSONArray
 
 data class SearchState(
     val tracks: List<Track> = emptyList(),
@@ -25,14 +29,48 @@ data class SearchState(
     val error: String? = null,
 )
 
-class SearchModel : ViewModel() {
+class SearchModel(application: Application) : AndroidViewModel(application) {
+    private val preferences = application.getSharedPreferences("search_history", Context.MODE_PRIVATE)
+    private val history = MutableStateFlow(readHistory())
+    val recentSearches = history.asStateFlow()
+
+    private fun readHistory(): List<String> {
+        val stored = preferences.getString("queries", null) ?: return emptyList()
+        return runCatching {
+            val queries = JSONArray(stored)
+            List(queries.length()) { queries.getString(it) }.take(12)
+        }.getOrDefault(emptyList())
+    }
+
+    fun recordSearch(input: String) {
+        val query = input.trim()
+        if (query.isBlank()) return
+        val updated = (listOf(query) + history.value.filterNot { it.equals(query, ignoreCase = true) }).take(12)
+        history.value = updated
+        preferences.edit().putString("queries", JSONArray(updated).toString()).apply()
+    }
+
+    fun clearHistory() {
+        history.value = emptyList()
+        preferences.edit().remove("queries").apply()
+    }
+
     private val mutableState = MutableStateFlow(SearchState())
     val state = mutableState.asStateFlow()
     private var request: Job? = null
+    private var suggestionRequest: Job? = null
+    private val suggestions = MutableStateFlow(emptyList<String>())
+    val liveSuggestions = suggestions.asStateFlow()
 
     fun clear() {
         request?.cancel()
+        resetSuggestions()
         mutableState.value = SearchState()
+    }
+
+    private fun resetSuggestions() {
+        suggestionRequest?.cancel()
+        suggestions.value = emptyList()
     }
 
     fun search(input: String, category: SearchCategory? = null, asYouType: Boolean = false) {
@@ -42,6 +80,15 @@ class SearchModel : ViewModel() {
             return
         }
         request?.cancel()
+        resetSuggestions()
+        if (asYouType && query.length >= 2) {
+            suggestionRequest = viewModelScope.launch {
+                delay(200)
+                suggestions.value = withContext(Dispatchers.IO) {
+                    runCatching { searchSuggestions(query) }.getOrDefault(emptyList())
+                }.distinctBy { it.lowercase() }
+            }
+        }
         mutableState.value = SearchState(loading = true)
         request = viewModelScope.launch {
             try {

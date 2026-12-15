@@ -343,6 +343,7 @@ fun AccountCollectionScreen(
     val collection by model.collection.collectAsStateWithLifecycle()
     val detail by model.detail.collectAsStateWithLifecycle()
     val cover = detail.artworkUrl ?: collection?.artworkUrl
+    val isArtist = collection?.id?.startsWith("UC") == true
     val albumName = collection?.takeIf { it.id.startsWith("MPRE") || it.id.startsWith("VLOLAK5uy_") }?.title
     var renaming by remember(collection?.id) { mutableStateOf(false) }
     var removing by remember(collection?.id) { mutableStateOf<MusicItem.Song?>(null) }
@@ -375,8 +376,9 @@ fun AccountCollectionScreen(
                     }
                 }
                 if (cover != null) {
-                    ItemArt(cover, Modifier.align(Alignment.CenterHorizontally).size(200.dp),
-                        contentDescription = "Collection cover")
+                    val artworkModifier = Modifier.align(Alignment.CenterHorizontally).size(200.dp)
+                    ItemArt(cover, if (isArtist) artworkModifier.clip(CircleShape) else artworkModifier,
+                        contentDescription = if (isArtist) "Artist photo" else "Collection cover")
                 }
                 detail.reportedTrackCount?.let { total ->
                     val count = if (tracks.size.toUInt() == total) "$total tracks" else "${tracks.size} of $total tracks"
