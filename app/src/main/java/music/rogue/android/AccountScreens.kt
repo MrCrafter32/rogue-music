@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,7 +98,10 @@ fun AccountHome(
     val status by model.status.collectAsStateWithLifecycle()
     val home by model.home.collectAsStateWithLifecycle()
     val shelves = remember(status.connected) { mutableStateMapOf<Int, LazyListState>() }
-    val artwork = rememberHomeArtwork(home.sections, listState, shelves)
+    // Reserve two gaps and show about 60% of the third card on a phone.
+    val cardWidth = ((LocalConfiguration.current.screenWidthDp.dp - 68.dp) / 2.6f)
+        .coerceIn(80.dp, 220.dp)
+    val artwork = rememberHomeArtwork(home.sections, listState, shelves, cardWidth)
     LaunchedEffect(status.connected, home.next, home.error) {
         if (status.connected && home.next != null && home.error == null) {
             snapshotFlow {
@@ -128,7 +132,7 @@ fun AccountHome(
                     }
                     LazyRow(state = shelfState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(section.items, contentType = { "home-card" }) { item ->
-                            HomeCard(item, artwork) { openItem(item, onPlay, onOpen) }
+                            HomeCard(item, artwork, cardWidth) { openItem(item, onPlay, onOpen) }
                         }
                     }
                 }
@@ -143,11 +147,12 @@ private fun rememberHomeArtwork(
     sections: List<MusicSection>,
     listState: LazyListState,
     shelves: Map<Int, LazyListState>,
+    cardWidth: Dp,
 ): Map<String, ImageBitmap> {
     val context = LocalContext.current
-    val coverPixels = with(LocalDensity.current) { 150.dp.roundToPx().coerceAtMost(384) }
-    val artwork = remember(shelves) { mutableStateMapOf<String, ImageBitmap>() }
-    val failures = remember(shelves) { mutableSetOf<String>() }
+    val coverPixels = with(LocalDensity.current) { cardWidth.roundToPx().coerceAtMost(384) }
+    val artwork = remember(shelves, coverPixels) { mutableStateMapOf<String, ImageBitmap>() }
+    val failures = remember(shelves, coverPixels) { mutableSetOf<String>() }
     var visibleUrls by remember { mutableStateOf(emptyList<String>()) }
 
     LaunchedEffect(sections, listState, shelves) {
@@ -699,10 +704,10 @@ private fun LazyListScope.listFooter(
 }
 
 @Composable
-private fun HomeCard(item: MusicItem, artwork: Map<String, ImageBitmap>, onClick: () -> Unit) {
+private fun HomeCard(item: MusicItem, artwork: Map<String, ImageBitmap>, cardWidth: Dp, onClick: () -> Unit) {
     val labelHeight = with(LocalDensity.current) { 48.sp.toDp() }
     Column(
-        Modifier.width(150.dp).clickable(onClick = onClick),
+        Modifier.width(cardWidth).clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         HomeCardArt(item.artwork(), artwork, Modifier.fillMaxWidth().aspectRatio(1f))
