@@ -21,6 +21,7 @@ pub struct AudioStream {
 pub enum PlaybackSource {
     Player,
     WatchPage,
+    Hls,
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -100,6 +101,22 @@ fn audio_streams(response: &Value, source: PlaybackSource) -> Result<Vec<AudioSt
         != Some("OK")
     {
         return Err(PlaybackError::Unavailable);
+    }
+
+    if matches!(source, PlaybackSource::Hls) {
+        let url = response.pointer("/streamingData/hlsManifestUrl")
+            .and_then(Value::as_str)
+            .and_then(|raw| Url::parse(raw).ok())
+            .filter(|url| url.scheme() == "https" && url.host_str().is_some_and(|host|
+                host.ends_with(".googlevideo.com") || host == "manifest.google.com"))
+            .ok_or(PlaybackError::Unavailable)?;
+        return Ok(vec![AudioStream {
+            url: url.into(),
+            mime_type: "application/x-mpegURL".into(),
+            itag: 0,
+            bitrate_bps: 0,
+            source,
+        }]);
     }
 
     let mut streams: Vec<_> = response

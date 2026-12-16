@@ -153,7 +153,16 @@ class PlaybackModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retry() {
-        controller?.let(::start)
+        val player = controller ?: return
+        val item = player.currentMediaItem ?: return
+        if (player.playerError != null) {
+            // Send the item back through the service's source selection after HLS failure.
+            val index = player.currentMediaItemIndex
+            val position = player.currentPosition
+            player.replaceMediaItem(index, item)
+            player.seekTo(index, position)
+        }
+        start(player)
     }
 
     fun dismissSkippedTrack() {
