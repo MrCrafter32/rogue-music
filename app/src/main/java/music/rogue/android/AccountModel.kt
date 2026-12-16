@@ -6,6 +6,7 @@ import android.webkit.CookieManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -171,6 +172,22 @@ class AccountModel(application: Application) : AndroidViewModel(application) {
 
     internal suspend fun playlistTargets(videoId: String) = withAccount { accountPlaylistTargets(it, videoId) }
 
+    internal suspend fun isSongLiked(videoId: String): Boolean = withAccount { cookie ->
+        var token: String? = null
+        var visitor: String? = null
+        val seen = mutableSetOf<String>()
+        do {
+            currentCoroutineContext().ensureActive()
+            val page = accountMusicBrowse(cookie, LibraryKind.LIKES.browseId, token, visitor)
+            if (page.sections.any { section ->
+                section.items.any { it is music.rogue.core.MusicItem.Song && it.track.videoId == videoId }
+            }) return@withAccount true
+            visitor = page.visitorData ?: visitor
+            token = page.nextPage?.takeIf(seen::add)
+        } while (token != null)
+        false
+    }
+
     internal suspend fun likeSong(videoId: String, liked: Boolean) {
         withAccount { accountLikeSong(it, videoId, liked) }
         loadLibrary(LibraryKind.LIKES)
@@ -188,7 +205,7 @@ class AccountModel(application: Application) : AndroidViewModel(application) {
         if (change is PlaylistChange.Rename) loadLibrary(LibraryKind.PLAYLISTS)
     }
 
-    private suspend fun <T> withAccount(action: (String) -> T): T {
+    private suspend fun <T> withAccount(action: suspend (String) -> T): T {
         val cookie = sessionCookie() ?: throw IllegalStateException("Sign in from Home to manage your library.")
         val generation = sessionGeneration
         val result = withContext(Dispatchers.IO) { action(cookie) }

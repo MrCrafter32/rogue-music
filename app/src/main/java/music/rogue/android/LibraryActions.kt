@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import music.rogue.core.AccountCollection
@@ -43,18 +45,38 @@ internal fun NowPlayingLibraryActions(track: Track, account: AccountModel, onRad
     var dialog by remember(track.videoId) { mutableStateOf(false) }
     var message by remember(track.videoId) { mutableStateOf<String?>(null) }
     var saving by remember(track.videoId) { mutableStateOf(false) }
+    val status by account.status.collectAsStateWithLifecycle()
+    var liked by remember(track.videoId, status.connected, status.profile?.email) { mutableStateOf(false) }
+    var updatedLocally by remember(track.videoId, status.connected, status.profile?.email) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    fun rate(liked: Boolean) {
+    LaunchedEffect(track.videoId, status.connected, status.profile?.email) {
+        if (status.connected) {
+            val result = try {
+                account.isSongLiked(track.videoId)
+            } catch (_: AccountException) {
+                null
+            } catch (_: IllegalStateException) {
+                null
+            }
+            if (result != null && !updatedLocally) liked = result
+        }
+    }
+    fun rate(shouldLike: Boolean) {
         menu = false
         saving = true
         scope.launch {
-            message = libraryError { account.likeSong(track.videoId, liked) }
-                ?: if (liked) "Added to Liked songs." else "Removed from Liked songs."
+            message = libraryError {
+                account.likeSong(track.videoId, shouldLike)
+                updatedLocally = true
+                liked = shouldLike
+            }
+                ?: if (shouldLike) "Added to Liked songs." else "Removed from Liked songs."
             saving = false
         }
     }
-    IconButton(onClick = { rate(true) }, enabled = !saving) {
-        Icon(Icons.Outlined.FavoriteBorder, contentDescription = "Like song")
+    IconButton(onClick = { rate(!liked) }, enabled = !saving) {
+        Icon(if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = if (liked) "Unlike song" else "Like song")
     }
     androidx.compose.foundation.layout.Box {
         IconButton(onClick = { menu = true }, enabled = !saving) {
