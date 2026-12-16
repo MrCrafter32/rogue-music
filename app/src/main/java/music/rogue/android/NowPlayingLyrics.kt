@@ -402,7 +402,7 @@ private fun LyricsLines(
                     label = "Lyric highlight",
                 )
                 val modifier = if (time == null) Modifier else Modifier
-                    .clickable(onClickLabel = "Seek to lyric") { playback.seek((time + delayMs).coerceAtLeast(0)) }
+                    .clickable(onClickLabel = "Play from lyric") { playback.playFrom((time + delayMs).coerceAtLeast(0)) }
                     .semantics { if (active) stateDescription = "Current lyric" }
                 val style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
                 val blur by animateDpAsState(

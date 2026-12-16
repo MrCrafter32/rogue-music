@@ -194,6 +194,12 @@ class PlaybackModel(application: Application) : AndroidViewModel(application) {
             ?.also { lyricCache.put(key, it) }
     }
     fun seek(position: Long) = controller?.seekTo(position)
+
+    fun playFrom(position: Long) {
+        val player = controller ?: return
+        player.seekTo(position)
+        start(player)
+    }
     fun position(): Long = controller?.currentPosition?.coerceAtLeast(0) ?: 0
 
     private fun start(player: Player) {
