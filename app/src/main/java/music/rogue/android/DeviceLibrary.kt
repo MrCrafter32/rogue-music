@@ -2,26 +2,33 @@ package music.rogue.android
 
 import android.app.Application
 import android.content.Context
-import android.media.MediaMetadataRetriever
+import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -51,95 +58,159 @@ private fun Context.readImports(): List<Track> =
             }.getOrNull()
         }
 
-private fun Context.importAudio(uri: Uri) {
-    val id = "local-" + UUID.randomUUID().toString().replace("-", "")
-    val pending = File(deviceRoot, ".$id")
-    check(pending.mkdirs())
-    try {
-        val audio = File(pending, "audio")
-        requireNotNull(contentResolver.openInputStream(uri)).use { input ->
-            audio.outputStream().use { output -> input.copyTo(output) }
+private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
+
+private val Context.audioIndex get() = getSharedPreferences("audio-index", Context.MODE_PRIVATE)
+
+internal fun Context.deviceAudioUri(id: String): Uri {
+    val location = audioIndex.getString(id, null)
+    return if (location != null) Uri.parse(location) else Uri.fromFile(deviceAudioFile(id))
+}
+
+private fun Context.scanFolder(root: Uri, files: MutableMap<String, Pair<Track, Uri>>) {
+    val pending = ArrayDeque<String>()
+    val visited = mutableSetOf<String>()
+    pending.add(DocumentsContract.getTreeDocumentId(root))
+    val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+    while (pending.isNotEmpty()) {
+        val parent = pending.removeFirst()
+        if (!visited.add(parent)) continue
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(root, parent)
+        checkNotNull(contentResolver.query(children, columns, null, null, null)).use { cursor ->
+            while (cursor.moveToNext()) {
+                val document = cursor.getString(0)
+                val name = cursor.getString(1) ?: document.substringAfterLast('/')
+                val type = cursor.getString(2).orEmpty()
+                if (type == Document.MIME_TYPE_DIR) {
+                    pending.add(document)
+                } else if (type.startsWith("audio/")) {
+                    val uri = DocumentsContract.buildDocumentUriUsingTree(root, document)
+                    val key = UUID.nameUUIDFromBytes("${root.authority}:$document".toByteArray())
+                    val id = "local-" + key.toString().replace("-", "")
+                    files[id] = Track(id, name.substringBeforeLast('.'), parent.substringAfterLast('/').substringAfter(':'),
+                        null, null) to uri
+                }
+            }
         }
-        val metadata = MediaMetadataRetriever()
-        val info = try {
-            metadata.setDataSource(audio.path)
-            require(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes")
-            val title = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                ?: contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) else null
-                } ?: "Recording"
-            val artist = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-            JSONObject().put("title", title).put("artist", artist ?: "On this phone")
-        } finally {
-            metadata.release()
-        }
-        File(pending, "info").writeText(info.toString())
-        check(pending.renameTo(File(deviceRoot, id)))
-    } finally {
-        if (pending.exists()) pending.deleteRecursively()
     }
 }
 
 internal class DeviceLibraryModel(private val app: Application) : AndroidViewModel(app) {
     var tracks by mutableStateOf(emptyList<Track>())
         private set
+    var folders by mutableStateOf(emptyList<Uri>())
+        private set
     var busy by mutableStateOf(false)
         private set
-    var failed by mutableStateOf(0)
+    var error by mutableStateOf<String?>(null)
         private set
 
-    init { load(emptyList()) }
+    init { refresh() }
 
-    fun load(files: List<Uri>) {
-        if (busy) return
+    private var scanPending = false
+
+    fun updateFolder(uri: Uri, add: Boolean) {
+        try {
+            if (add) app.contentResolver.takePersistableUriPermission(uri, READ)
+            else app.contentResolver.releasePersistableUriPermission(uri, READ)
+            refresh()
+        } catch (_: SecurityException) {
+            error = "Folder access failed. Choose the folder again."
+        }
+    }
+
+    fun refresh() {
+        if (busy) {
+            scanPending = true
+            return
+        }
         busy = true
-        failed = 0
+        error = null
         viewModelScope.launch {
             try {
-                failed = withContext(Dispatchers.IO) {
-                    files.count { uri -> runCatching { app.importAudio(uri) }.isFailure }
+                folders = app.contentResolver.persistedUriPermissions.filter {
+                    it.isReadPermission && DocumentsContract.isTreeUri(it.uri)
+                }.map { it.uri }
+                val roots = folders
+                val (songs, incomplete) = withContext(Dispatchers.IO) {
+                    val files = mutableMapOf<String, Pair<Track, Uri>>()
+                    var failed = false
+                    for (root in roots) {
+                        try {
+                            app.scanFolder(root, files)
+                        } catch (_: Exception) {
+                            failed = true
+                        }
+                    }
+                    val index = app.audioIndex.edit().clear()
+                    files.forEach { (id, entry) -> index.putString(id, entry.second.toString()) }
+                    check(index.commit())
+                    (app.readImports() + files.values.map { it.first }).sortedBy { it.title.lowercase() } to failed
                 }
-                tracks = withContext(Dispatchers.IO) { app.readImports() }
+                tracks = songs
+                if (incomplete) error = "Some folders are unavailable. Check access and refresh."
+            } catch (_: Exception) {
+                error = "Couldn’t scan all folders. Check folder access and refresh."
             } finally {
                 busy = false
+                if (scanPending) {
+                    scanPending = false
+                    refresh()
+                }
             }
         }
     }
 }
 
 @Composable
-internal fun DeviceLibrary(onPlay: (Track) -> Unit, model: DeviceLibraryModel = viewModel()) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
-        if (it.isNotEmpty()) model.load(it)
+internal fun DeviceFolders(model: DeviceLibraryModel = viewModel()) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+        if (it != null) model.updateFolder(it, true)
     }
-    TextButton(onClick = { open = true }) { Text("On this phone") }
-    if (!open) return
-    AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text("On this phone") },
-        text = {
-            Column {
-                Text("Music and recordings are copied into Rogue on this device. Uninstalling Rogue removes these copies.")
-                if (model.failed > 0) Text("Couldn’t import ${model.failed} file(s).")
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(model.tracks, key = { it.videoId }) { track ->
-                        Column(Modifier.fillMaxWidth().clickable {
-                            open = false
-                            onPlay(track)
-                        }.padding(vertical = 10.dp)) {
-                            Text(track.title, style = MaterialTheme.typography.titleMedium)
-                            Text(track.artist, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Local audio", style = MaterialTheme.typography.titleLarge)
+        Text("Find songs from these folders in Library → On this phone.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        model.folders.forEach { root ->
+            val path = DocumentsContract.getTreeDocumentId(root).removePrefix("primary:")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(path.substringAfterLast('/'), style = MaterialTheme.typography.titleMedium)
+                    if ('/' in path) Text(path, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(enabled = !model.busy, onClick = { model.updateFolder(root, false) }) {
+                    Icon(Icons.Outlined.Close, "Remove folder $path")
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !model.busy, onClick = { picker.launch(arrayOf("audio/*")) }) {
-                Text(if (model.busy) "Loading…" else "Import audio")
+        }
+        model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        TextButton(enabled = !model.busy, onClick = { picker.launch(null) }) {
+            Icon(Icons.Outlined.Add, null)
+            Text("Choose folder")
+        }
+    }
+}
+
+internal fun LazyListScope.deviceSongs(model: DeviceLibraryModel, onPlay: (Track) -> Unit) {
+    val songs = model.tracks
+    item {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (songs.size == 1) "1 track" else "${songs.size} tracks",
+                Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            IconButton(enabled = !model.busy, onClick = model::refresh) {
+                Icon(Icons.Outlined.Refresh, "Refresh")
             }
-        },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("Close") } },
-    )
+        }
+        if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (songs.isEmpty() && !model.busy) {
+            Text("Choose a music folder in Settings → Local audio.")
+        }
+    }
+    items(songs, key = { it.videoId }) { track ->
+        SheetOption(track.title, detail = track.artist, icon = {
+            Icon(painterResource(R.drawable.symbol_play_arrow), null)
+        }) { onPlay(track) }
+    }
 }

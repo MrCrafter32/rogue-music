@@ -271,32 +271,37 @@ internal fun LazyListScope.searchDiscoveryShelves(
 @Composable
 fun AccountLibrary(
     model: AccountModel,
-    kind: LibraryKind,
-    onKindChange: (LibraryKind) -> Unit,
+    kind: LibraryKind?,
+    onKindChange: (LibraryKind?) -> Unit,
     onConnect: () -> Unit,
     onPlay: (Track) -> Unit,
     onOpen: (AccountCollection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val status by model.status.collectAsStateWithLifecycle()
-    val page = remember(kind, model) { model.library(kind) }
-    val list by key(kind) { page.collectAsStateWithLifecycle() }
+    val device: DeviceLibraryModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val page = remember(kind, model) { kind?.let { model.library(it) } }
+    val list = page?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(kind, status.connected) {
-        if (status.connected && page.value.sections.isEmpty()) model.loadLibrary(kind)
+        if (kind == null) device.refresh()
+        else if (status.connected && page?.value?.sections?.isEmpty() == true) model.loadLibrary(kind)
     }
-    AccountList(modifier) {
+    val tabs = rememberLazyListState(initialFirstVisibleItemIndex = if (kind == null) 1 else 0)
+    AccountList(modifier, spacing = if (kind == null) 6.dp else 16.dp) {
         item { AccountHeading("Library") }
-        item { DeviceLibrary(onPlay) }
-        if (!status.connected) {
-            item { ConnectAccount(status, "Sign in to see your YouTube Music library.", onConnect) }
-        } else {
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(LibraryKind.entries) { option ->
-                        FilterChip(selected = kind == option, onClick = { onKindChange(option) }, label = { Text(option.title) })
-                    }
+        item {
+            LazyRow(state = tabs, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(LibraryKind.entries.take(2) + listOf(null) + LibraryKind.entries.drop(2)) { option ->
+                    FilterChip(selected = kind == option, onClick = { onKindChange(option) },
+                        label = { Text(option?.title ?: "On this phone") })
                 }
             }
+        }
+        if (kind == null) {
+            deviceSongs(device, onPlay)
+        } else if (!status.connected) {
+            item { ConnectAccount(status, "Sign in to see your YouTube Music library.", onConnect) }
+        } else if (list != null) {
             accountRows(list, onPlay = { track, _ -> onPlay(track) }, onOpen)
             listFooter(list, "There’s nothing in this part of your YouTube Music library yet.") { more ->
                 model.loadLibrary(kind, more)

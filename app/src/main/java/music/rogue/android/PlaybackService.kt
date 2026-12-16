@@ -412,7 +412,7 @@ class PlaybackService : MediaSessionService() {
             if (dataSpec.uri.scheme == TRACK_SCHEME && host == "device") {
                 val localId = dataSpec.uri.lastPathSegment ?: throw IOException("Missing device track")
                 if (!isDeviceTrack(localId)) throw IOException("Invalid device track")
-                return upstream.open(dataSpec.withUri(Uri.fromFile(deviceAudioFile(localId))))
+                return upstream.open(dataSpec.withUri(deviceAudioUri(localId)))
             }
             if (dataSpec.uri.scheme == "https" &&
                 (host?.endsWith(".googlevideo.com") == true || host == "manifest.google.com")

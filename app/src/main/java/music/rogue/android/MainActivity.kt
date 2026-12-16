@@ -175,7 +175,7 @@ private fun RogueMusic(
     val parentCollections = remember { ArrayDeque<AccountCollection>() }
     val accountStatus by account.status.collectAsStateWithLifecycle()
     var activeTab by rememberSaveable { mutableStateOf("home") }
-    var libraryKind by rememberSaveable { mutableStateOf(LibraryKind.LIKES) }
+    var libraryKind by rememberSaveable { mutableStateOf<LibraryKind?>(LibraryKind.LIKES) }
     var screen by rememberSaveable { mutableStateOf("home") }
     var returnFromQueue by rememberSaveable { mutableStateOf("home") }
     var returnFromPlayer by rememberSaveable { mutableStateOf("home") }
