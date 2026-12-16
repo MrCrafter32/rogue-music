@@ -395,9 +395,16 @@ internal fun rememberPosition(
 ): State<Float> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val position = remember(videoId) { mutableFloatStateOf(playback.position().toFloat()) }
+    var appliedRevision by remember(videoId) { mutableStateOf(revision) }
     LaunchedEffect(playback, videoId, lifecycle, playing, revision) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            position.floatValue = playback.position().toFloat()
+            val actual = playback.position().toFloat()
+            if (appliedRevision != revision) {
+                appliedRevision = revision
+                position.floatValue = actual
+            } else {
+                position.floatValue = maxOf(position.floatValue, actual)
+            }
             if (playing) {
                 while (true) {
                     withFrameNanos {

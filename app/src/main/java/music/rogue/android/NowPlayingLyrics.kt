@@ -187,12 +187,6 @@ private fun LyricsLines(
             lines.indexOfLast { line -> line.startMs?.let { it <= time } == true }
         }
     }
-    val activeIndex by remember(lines, position, delayMs) {
-        derivedStateOf {
-            val time = position.value.toLong() - delayMs
-            if (lines.getOrNull(latestLine)?.endMs?.let { time >= it } == true) -1 else latestLine
-        }
-    }
     val viewingLyrics by remember(list) { derivedStateOf { list.isLyricsFullScreen() } }
     var autoFollow by remember(track.videoId) { mutableStateOf(true) }
     var catchUp by remember(track.videoId) { mutableStateOf(false) }
@@ -250,9 +244,13 @@ private fun LyricsLines(
             val viewport = list.layoutInfo
             val visible = viewport.visibleItemsInfo.firstOrNull { it.index == activeItem }
             val top = viewport.viewportSize.height / 4
-            if (visible == null || visible.offset !in 0..top) {
-                if (latestLine < 3) list.animateScrollToItem(LyricsHeaderIndex)
-                else list.animateScrollToItem(activeItem, -top)
+            if (visible == null) {
+                list.animateScrollToItem(activeItem, -top)
+            } else if (visible.offset !in 0..top) {
+                list.animateScrollBy(
+                    (visible.offset - top).toFloat(),
+                    tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                )
             }
         }
     }
@@ -388,7 +386,7 @@ private fun LyricsLines(
             }
             itemsIndexed(lines) { index, line ->
                 val time = line.startMs
-                val active = index == activeIndex
+                val active = index == latestLine
                 val distance = abs(index - latestLine.coerceAtLeast(0))
                 val color by animateColorAsState(
                     targetValue = when {
@@ -415,8 +413,10 @@ private fun LyricsLines(
                     label = "Lyric focus",
                 )
                 Column(modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp).blur(blur)) {
-                    if (active && line.words.isNotEmpty()) {
-                        KaraokeHighlight(line, lines.getOrNull(index + 1)?.startMs, position, delayMs, frost, autoFollow, style)
+                    if (line.words.isNotEmpty()) {
+                        val baseColor = if (active) Color.White.copy(alpha = if (autoFollow) .32f else .70f) else color
+                        KaraokeHighlight(line, lines.getOrNull(index + 1)?.startMs, position, delayMs,
+                            frost, active, baseColor, style)
                     } else {
                         Text(line.text, color = color, style = style)
                     }
