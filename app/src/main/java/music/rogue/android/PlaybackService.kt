@@ -63,7 +63,7 @@ import java.io.IOException
 class PlaybackService : MediaSessionService() {
     private lateinit var session: MediaSession
     private lateinit var player: ExoPlayer
-    private val urls = LruCache<String, AudioStream>(16)
+    private val urls = LruCache<Pair<String, AudioQuality>, AudioStream>(16)
     private val refusedUntil = LruCache<Pair<String, PlaybackSource>, Long>(64)
     private val bandwidth by lazy { DefaultBandwidthMeter.Builder(this).build() }
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -78,6 +78,16 @@ class PlaybackService : MediaSessionService() {
     private val playbackSnapshot by lazy { PlaybackSnapshotStore(this) }
     private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == AUTOPLAY) refreshAutoplay()
+        if (key == AUDIO_QUALITY) applyStreamQuality()
+    }
+
+    private fun applyStreamQuality() {
+        val quality = playbackSettings.audioQuality()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .setMaxAudioBitrate(quality.limit)
+            .setForceHighestSupportedBitrate(quality == AudioQuality.HIGHEST)
+            .build()
     }
 
     override fun onCreate() {
@@ -116,8 +126,7 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(mediaSources)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        applyStreamQuality()
         player.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -152,7 +161,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlayerError(error: PlaybackException) {
                 val item = player.currentMediaItem ?: return
-                urls.remove(item.mediaId)
+                AudioQuality.entries.forEach { urls.remove(item.mediaId to it) }
                 val failures = generateSequence<Throwable>(error) { it.cause }
                 if (!isDeviceTrack(item.mediaId) && item.localConfiguration?.mimeType != MimeTypes.APPLICATION_M3U8 &&
                     failures.any { it is TrackUnavailable || (it is InvalidResponseCodeException && it.responseCode == 403) }
@@ -372,6 +381,7 @@ class PlaybackService : MediaSessionService() {
 
     private inner class AudioDataSource(private val upstream: DataSource) : DataSource by upstream {
         private var selected: AudioStream? = null
+        private var selectedQuality: AudioQuality? = null
         private var loadId = 0L
 
         // Media3 interrupts the loader on a skip, but native resolution can finish later.
@@ -436,6 +446,7 @@ class PlaybackService : MediaSessionService() {
                 throw IOException("Unsupported media item.")
             }
             val pinned = selected
+            val quality = selectedQuality ?: playbackSettings.audioQuality()
             val rejected = mutableSetOf<String>()
             var failure: InvalidResponseCodeException? = null
             fun tryStream(stream: AudioStream): Long? {
@@ -445,9 +456,10 @@ class PlaybackService : MediaSessionService() {
                     val length = upstream.open(dataSpec.withUri(Uri.parse(stream.url)))
                     checkLoadActive()
                     selected = stream
+                    selectedQuality = quality
                     refusedUntil.remove(id to stream.source)
-                    urls.put(id, stream)
-                    Log.d("RoguePlayback", "load=$loadId opened format=${stream.itag} openMs=${SystemClock.elapsedRealtime() - start}")
+                    urls.put(id to quality, stream)
+                    Log.d("RoguePlayback", "load=$loadId opened quality=$quality bps=${stream.bitrateBps} format=${stream.itag} openMs=${SystemClock.elapsedRealtime() - start}")
                     length
                 } catch (error: InvalidResponseCodeException) {
                     Log.i("RoguePlayback", "load=$loadId HTTP ${error.responseCode} format=${stream.itag} openMs=${SystemClock.elapsedRealtime() - start}")
@@ -470,10 +482,11 @@ class PlaybackService : MediaSessionService() {
                     null
                 }
             }
-            val cached = selected ?: urls.get(id)
+            val cached = selected ?: urls.get(id to quality)
             val now = System.currentTimeMillis() / 1000L
             // Keep headroom for startup bursts and competing traffic.
-            val budget = bandwidth.bitrateEstimate / 2
+            val budget = if (quality == AudioQuality.AUTO) bandwidth.bitrateEstimate / 2
+                else quality.limit.toLong()
             val expires = cached?.let { Uri.parse(it.url).getQueryParameter("expire")?.toLongOrNull() }
             if (cached != null && (expires ?: 0L) <= now + 60) {
                 Log.d("RoguePlayback", "load=$loadId refreshing URL expirySeconds=${expires?.minus(now)}")

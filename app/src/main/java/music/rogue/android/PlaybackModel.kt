@@ -245,6 +245,20 @@ class PlaybackModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
+internal const val AUDIO_QUALITY = "audio_quality"
+
+internal enum class AudioQuality(val title: String, val detail: String, val limit: Int = Int.MAX_VALUE) {
+    AUTO("Auto", "Choose a bitrate based on connection speed"),
+    SAVER("Data Saver", "Prefer up to 64 kbps", 64_000),
+    HIGH("High", "Prefer up to 160 kbps", 160_000),
+    HIGHEST("Highest Available", "Prefer the highest bitrate offered for each song"),
+}
+
+internal fun android.content.SharedPreferences.audioQuality(): AudioQuality {
+    val stored = getString(AUDIO_QUALITY, null)
+    return AudioQuality.entries.firstOrNull { it.name == stored } ?: AudioQuality.AUTO
+}
+
 internal const val PLAYBACK_SETTINGS = "playback"
 internal const val AUTOPLAY = "autoplay"
 

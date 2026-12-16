@@ -313,6 +313,33 @@ fun AccountLibrary(
 }
 
 @Composable
+private fun AudioQualitySetting() {
+    val preferences = LocalContext.current.getSharedPreferences(PLAYBACK_SETTINGS, android.content.Context.MODE_PRIVATE)
+    var quality by remember(preferences) { mutableStateOf(preferences.audioQuality()) }
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Audio quality", style = MaterialTheme.typography.titleMedium)
+            Text(quality.title, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
+    }
+    if (open) MusicSheet("Audio quality", { open = false }, "Applies to new streams") {
+        AudioQuality.entries.forEach { option ->
+            SheetOption(option.title, detail = option.detail, icon = {
+                androidx.compose.material3.RadioButton(selected = option == quality, onClick = null)
+            }) {
+                preferences.edit().putString(AUDIO_QUALITY, option.name).apply()
+                quality = option
+                open = false
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SettingsScreen(
     model: AccountModel,
     playback: PlaybackModel,
@@ -362,6 +389,7 @@ internal fun SettingsScreen(
         item {
             Column {
                 Text("Playback", style = MaterialTheme.typography.titleLarge)
+                AudioQualitySetting()
                 Row(Modifier.fillMaxWidth().toggleable(
                     value = player.autoplay, enabled = player.ready, role = Role.Switch,
                     onValueChange = playback::setAutoplay,
