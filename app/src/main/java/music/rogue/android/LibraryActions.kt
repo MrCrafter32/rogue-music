@@ -1,6 +1,17 @@
 package music.rogue.android
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -100,6 +111,35 @@ internal fun NowPlayingLibraryActions(track: Track, account: AccountModel, onRad
             confirmButton = { TextButton(onClick = { message = null }) { Text("Done") } },
         )
     }
+}
+
+@Composable
+internal fun PlaylistSwipe(
+    track: Track, account: AccountModel, modifier: Modifier = Modifier, content: @Composable () -> Unit,
+) {
+    var showPicker by remember(track.videoId) { mutableStateOf(false) }
+    val swipe = rememberSwipeToDismissBoxState(
+        confirmValueChange = { target ->
+            if (target == SwipeToDismissBoxValue.StartToEnd) showPicker = true
+            false
+        },
+        positionalThreshold = { width -> width * .28f },
+    )
+    SwipeToDismissBox(
+        state = swipe,
+        modifier = modifier.semantics {
+            customActions = listOf(CustomAccessibilityAction("Add to playlist") { showPicker = true; true })
+        },
+        enableDismissFromEndToStart = false,
+        backgroundContent = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                Icon(Icons.Outlined.Add, "Add to playlist", Modifier.graphicsLayer {
+                    alpha = (kotlin.math.abs(swipe.requireOffset()) / 48.dp.toPx()).coerceIn(0f, 1f)
+                })
+            }
+        },
+    ) { content() }
+    if (showPicker) AddToPlaylist(track, account) { showPicker = false }
 }
 
 @Composable

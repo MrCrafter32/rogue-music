@@ -464,15 +464,17 @@ fun AccountCollectionScreen(
             if (index >= 0) onPlay(tracks, index)
         }, onOpen = onOpen) { song, queueIndex ->
             val track = collectionTrack(song.track, cover, albumName)
-            CollectionTrackRow(
-                track, number = queueIndex + 1, showArtwork = albumName == null, ready = ready,
-                artwork = thumbnails,
-                onPlay = {
-                    if (tracks.getOrNull(queueIndex)?.videoId == track.videoId) onPlay(tracks, queueIndex)
-                },
-                onEnqueue = { next -> onEnqueue(track, next) },
-                onRemove = if (detail.editable && song.playlistEntryId != null) ({ removing = song }) else null,
-            )
+            PlaylistSwipe(track, model) {
+                CollectionTrackRow(
+                    track, number = queueIndex + 1, showArtwork = albumName == null, ready = ready,
+                    artwork = thumbnails,
+                    onPlay = {
+                        if (tracks.getOrNull(queueIndex)?.videoId == track.videoId) onPlay(tracks, queueIndex)
+                    },
+                    onEnqueue = { next -> onEnqueue(track, next) },
+                    onRemove = if (detail.editable && song.playlistEntryId != null) ({ removing = song }) else null,
+                )
+            }
         }
         listFooter(detail, "YouTube Music returned no items for this collection.", showMore = false, load = model::loadCollection)
     }

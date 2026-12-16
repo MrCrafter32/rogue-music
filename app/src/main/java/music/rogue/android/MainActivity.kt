@@ -493,16 +493,17 @@ private fun RogueMusic(
                                 }
                                 state.tracks.isNotEmpty() -> {
                                     items(state.tracks, key = { it.videoId }) { result ->
-                                        TrackRow(
-                                            result, enabled = player.ready,
-                                            modifier = Modifier.animateItem(fadeInSpec = tween(280), fadeOutSpec = tween(150)),
-                                            onClick = {
-                                                model.recordSearch(query)
-                                                play(result)
-                                            },
-                                            onPlayNext = { playback.enqueue(result, next = true) },
-                                            onAdd = { playback.enqueue(result, next = false) },
-                                        )
+                                        PlaylistSwipe(result, account, Modifier.animateItem(fadeInSpec = tween(280), fadeOutSpec = tween(150))) {
+                                            TrackRow(
+                                                result, enabled = player.ready,
+                                                onClick = {
+                                                    model.recordSearch(query)
+                                                    play(result)
+                                                },
+                                                onPlayNext = { playback.enqueue(result, next = true) },
+                                                onAdd = { playback.enqueue(result, next = false) },
+                                            )
+                                        }
                                     }
                                 }
                             }
