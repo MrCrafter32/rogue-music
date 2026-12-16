@@ -134,7 +134,7 @@ internal fun PlaylistSwipe(
         backgroundContent = {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                 Icon(Icons.Outlined.Add, "Add to playlist", Modifier.graphicsLayer {
-                    alpha = (kotlin.math.abs(swipe.requireOffset()) / 48.dp.toPx()).coerceIn(0f, 1f)
+                    alpha = if (swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd) 1f else 0f
                 })
             }
         },
