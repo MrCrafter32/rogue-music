@@ -12,6 +12,15 @@ const PLAYER_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) 
 pub struct AudioStream {
     pub url: String,
     pub mime_type: String,
+    pub itag: u32,
+    pub bitrate_bps: u64,
+    pub source: PlaybackSource,
+}
+
+#[derive(Clone, Copy, Debug, uniffi::Enum)]
+pub enum PlaybackSource {
+    Player,
+    WatchPage,
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -25,7 +34,7 @@ pub enum PlaybackError {
 }
 
 #[uniffi::export]
-pub fn resolve_audio(video_id: String) -> Result<AudioStream, PlaybackError> {
+pub fn resolve_audio(video_id: String, source: PlaybackSource) -> Result<Vec<AudioStream>, PlaybackError> {
     if !is_video_id(&video_id) {
         return Err(PlaybackError::InvalidTrack);
     }
@@ -37,6 +46,11 @@ pub fn resolve_audio(video_id: String) -> Result<AudioStream, PlaybackError> {
         .and_then(reqwest::blocking::Response::error_for_status)
         .and_then(reqwest::blocking::Response::text)
         .map_err(|_| PlaybackError::Connection)?;
+
+    if matches!(source, PlaybackSource::WatchPage) {
+        let response = embedded_player_response(&page).ok_or(PlaybackError::Unavailable)?;
+        return audio_streams(&response, source);
+    }
 
     let visitor = config_value(&page, "\"VISITOR_DATA\"")
         .and_then(|value| value.as_str().map(str::to_owned))
@@ -76,6 +90,10 @@ pub fn resolve_audio(video_id: String) -> Result<AudioStream, PlaybackError> {
         .map_err(|_| PlaybackError::Connection)?
         .json::<Value>()
         .map_err(|_| PlaybackError::Unavailable)?;
+    audio_streams(&response, source)
+}
+
+fn audio_streams(response: &Value, source: PlaybackSource) -> Result<Vec<AudioStream>, PlaybackError> {
     if response
         .pointer("/playabilityStatus/status")
         .and_then(Value::as_str)
@@ -84,14 +102,14 @@ pub fn resolve_audio(video_id: String) -> Result<AudioStream, PlaybackError> {
         return Err(PlaybackError::Unavailable);
     }
 
-    response
+    let mut streams: Vec<_> = response
         .pointer("/streamingData/adaptiveFormats")
         .and_then(Value::as_array)
         .ok_or(PlaybackError::Unavailable)?
         .iter()
         .filter_map(|format| {
             let mime_type = format["mimeType"].as_str()?.split(';').next()?;
-            if mime_type != "audio/mp4" {
+            if !matches!(mime_type, "audio/mp4" | "audio/webm") {
                 return None;
             }
             let url = Url::parse(format["url"].as_str()?).ok()?;
@@ -104,12 +122,33 @@ pub fn resolve_audio(video_id: String) -> Result<AudioStream, PlaybackError> {
                 AudioStream {
                     url: url.into(),
                     mime_type: mime_type.to_owned(),
+                    itag: u32::try_from(format["itag"].as_u64()?).ok()?,
+                    bitrate_bps: format["bitrate"].as_u64().unwrap_or_default(),
+                    source,
                 },
             ))
         })
-        .max_by_key(|(bitrate, _)| *bitrate)
-        .map(|(_, stream)| stream)
-        .ok_or(PlaybackError::Unavailable)
+        .collect();
+    streams.sort_by_key(|(bitrate, stream)| (stream.mime_type != "audio/mp4", std::cmp::Reverse(*bitrate)));
+    if streams.is_empty() {
+        return Err(PlaybackError::Unavailable);
+    }
+    Ok(streams.into_iter().map(|(_, stream)| stream).collect())
+}
+
+fn embedded_player_response(page: &str) -> Option<Value> {
+    for (_, assignment) in page.match_indices("ytInitialPlayerResponse") {
+        let Some(json) = assignment.strip_prefix("ytInitialPlayerResponse")
+            .map(str::trim_start)
+            .and_then(|tail| tail.strip_prefix('='))
+        else { continue };
+        if let Some(Ok(response)) = serde_json::Deserializer::from_str(json.trim_start())
+            .into_iter().next()
+        {
+            return Some(response);
+        }
+    }
+    None
 }
 
 fn config_value(page: &str, name: &str) -> Option<Value> {

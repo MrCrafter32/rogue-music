@@ -12,7 +12,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -21,11 +20,13 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -47,13 +48,16 @@ import music.rogue.core.PlaybackException as StreamException
 import music.rogue.core.SearchException
 import music.rogue.core.radioTracks
 import music.rogue.core.resolveAudio
+import music.rogue.core.AudioStream
+import music.rogue.core.PlaybackSource
 import java.io.IOException
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private lateinit var session: MediaSession
     private lateinit var player: ExoPlayer
-    private val urls = LruCache<String, Uri>(16)
+    private val urls = LruCache<String, AudioStream>(16)
+    private val bandwidth by lazy { DefaultBandwidthMeter.Builder(this).build() }
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var autoplayRequest: Job? = null
     private var autoplaySeed: String? = null
@@ -94,6 +98,13 @@ class PlaybackService : MediaSessionService() {
                 .build()
         }
         player = ExoPlayer.Builder(this, renderers)
+            .setBandwidthMeter(bandwidth)
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                1000,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+            ).build())
             .setMediaSourceFactory(mediaSources)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
@@ -227,7 +238,10 @@ class PlaybackService : MediaSessionService() {
         recoveryRequest = playbackScope.launch {
             delay(550)
             if (player.currentMediaItem != item || player.playerError !== failure || !player.playWhenReady) return@launch
-            if (!retriedSuggestion) {
+            val sourceExhausted = generateSequence(failure as Throwable?) { it.cause }.any {
+                it is TrackUnavailable || (it is InvalidResponseCodeException && it.responseCode == 403)
+            }
+            if (!retriedSuggestion && !sourceExhausted) {
                 retriedSuggestion = true
                 Log.i("RoguePlayback", "Retrying playback after a load failure")
                 player.prepare()
@@ -242,6 +256,8 @@ class PlaybackService : MediaSessionService() {
                 session.setSessionExtras(Bundle().apply { putString(SKIPPED_TRACK, item.mediaMetadata.title?.toString()) })
                 player.seekToNextMediaItem()
                 player.prepare()
+            } else if (sourceExhausted) {
+                Log.i("RoguePlayback", "Playback sources exhausted; stopping automatic retries")
             }
         }
     }
@@ -292,7 +308,6 @@ class PlaybackService : MediaSessionService() {
 
     private fun MediaItem.resolveTrackUri(): MediaItem = buildUpon()
         .setUri(Uri.Builder().scheme(TRACK_SCHEME).authority("track").appendPath(mediaId).build())
-        .setMimeType(MimeTypes.AUDIO_MP4)
         .build()
 
     private fun playBrowseTrack(item: MediaItem) {
@@ -321,47 +336,81 @@ class PlaybackService : MediaSessionService() {
     }
 
     private inner class AudioDataSource(private val upstream: DataSource) : DataSource by upstream {
+        private var selected: AudioStream? = null
+
         override fun open(dataSpec: DataSpec): Long {
-            val resolved = resolveDataSpec(dataSpec)
-            try {
-                return upstream.open(resolved)
-            } catch (error: InvalidResponseCodeException) {
-                if (error.responseCode != 403) throw error
-                upstream.close()
-                Log.i("RoguePlayback", "Refreshing audio URL after HTTP 403")
-                val refreshed = resolveDataSpec(dataSpec, rejected = resolved.uri)
-                if (refreshed.uri == resolved.uri) throw error
-                return upstream.open(refreshed)
+            val id = dataSpec.uri.lastPathSegment
+            if (dataSpec.uri.scheme != TRACK_SCHEME || dataSpec.uri.host != "track" || id == null) {
+                throw IOException("Unsupported media item.")
             }
+            val pinned = selected
+            val rejected = mutableSetOf<String>()
+            var failure: InvalidResponseCodeException? = null
+            fun tryStream(stream: AudioStream): Long? {
+                return try {
+                    val length = upstream.open(dataSpec.withUri(Uri.parse(stream.url)))
+                    selected = stream
+                    urls.put(id, stream)
+                    length
+                } catch (error: InvalidResponseCodeException) {
+                    if (error.responseCode != 403) throw error
+                    upstream.close()
+                    rejected.add(stream.url)
+                    failure = error
+                    val body = error.responseBody
+                    val text = body.decodeToString(endIndex = minOf(body.size, 8192))
+                    val signals = listOf(
+                        "expired", "signature", "token", "forbidden", "access denied",
+                        "not available", "bot", "sign in", "request blocked",
+                    ).filter { text.contains(it, ignoreCase = true) }
+                    val contentType = error.headerFields.entries
+                        .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                        ?.value?.firstOrNull()
+                    Log.i("RoguePlayback", "Audio server rejected ${stream.source} format ${stream.itag}" +
+                        " (HTTP ${error.responseCode}, body=${body.size} bytes, type=$contentType, signals=$signals)")
+                    null
+                }
+            }
+            val cached = selected ?: urls.get(id)
+            val now = System.currentTimeMillis() / 1000L
+            // Keep headroom for startup bursts and competing traffic.
+            val budget = bandwidth.bitrateEstimate / 2
+            if (cached != null &&
+                (pinned != null || cached.bitrateBps.toLong() in 1..budget) &&
+                (Uri.parse(cached.url).getQueryParameter("expire")?.toLongOrNull() ?: 0L) > now + 60
+            ) {
+                tryStream(cached)?.let { return it }
+            }
+            // A loaded extractor's byte offsets belong to its original source and format.
+            val sources = if (pinned == null) PlaybackSource.entries else listOf(pinned.source)
+            for (source in sources) {
+                val streams = resolveStreams(id, source)
+                val ranked = if (pinned == null) rankStreams(streams, budget) else streams
+                for (stream in ranked.asSequence()
+                    .filter { it.url !in rejected && (pinned == null || pinned.itag == it.itag) }
+                    .take(4)) {
+                    tryStream(stream)?.let { return it }
+                }
+                Log.i("RoguePlayback", "No playable audio from $source")
+            }
+            throw failure ?: TrackUnavailable()
         }
     }
 
-    private fun resolveDataSpec(spec: DataSpec, rejected: Uri? = null): DataSpec {
-        val id = spec.uri.lastPathSegment
-        if (spec.uri.scheme != TRACK_SCHEME || spec.uri.host != "track" || id == null) {
-            throw IOException("Unsupported media item.")
-        }
-        // Resolve on the loading thread when a queue entry is played or preloaded.
-        // The queue holds stable track IDs while YouTube's audio URLs expire.
-        val cached = synchronized(urls) {
-            val candidate = urls.get(id)
-            if (candidate != null && candidate == rejected) urls.remove(id)
-            candidate?.takeUnless { it == rejected }
-        }
-        val now = System.currentTimeMillis() / 1_000L
-        if (cached != null && (cached.getQueryParameter("expire")?.toLongOrNull() ?: 0L) > now + 60) {
-            return spec.withUri(cached)
-        }
-        val stream = try {
-            resolveAudio(id)
-        } catch (error: StreamException) {
-            if (error is StreamException.Unavailable) throw TrackUnavailable()
-            throw IOException("Couldn't load audio for this track.", error)
-        }
-        val uri = Uri.parse(stream.url)
-        urls.put(id, uri)
-        return spec.withUri(uri)
+    private fun rankStreams(streams: List<AudioStream>, budget: Long): List<AudioStream> {
+        val (known, unknown) = streams.partition { it.bitrateBps > 0UL }
+        val (withinBudget, overBudget) = known.partition { it.bitrateBps.toLong() <= budget }
+        return withinBudget.sortedByDescending { it.bitrateBps } +
+            overBudget.sortedBy { it.bitrateBps } + unknown
     }
+
+    private fun resolveStreams(id: String, source: PlaybackSource): List<AudioStream> =
+        try {
+            resolveAudio(id, source)
+        } catch (error: StreamException) {
+            if (error is StreamException.Unavailable) emptyList()
+            else throw IOException("Couldn't load audio for this track.", error)
+        }
 
     private inner class PlaybackCommands : MediaSession.Callback {
         override fun onConnect(
