@@ -397,7 +397,15 @@ private fun RogueMusic(
                                             Icon(Icons.Default.Close, contentDescription = "Clear search")
                                         }
                                     }
-                                } else null,
+                                } else {
+                                    {
+                                        SongRecognitionButton(
+                                            onOpen = { focus.clearFocus() },
+                                            ready = player.ready,
+                                            onPlay = play,
+                                        )
+                                    }
+                                },
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { submit() }),
                             )
