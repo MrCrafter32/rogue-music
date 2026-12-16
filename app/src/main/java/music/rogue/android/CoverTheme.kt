@@ -5,6 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -26,6 +35,8 @@ import kotlin.math.sqrt
 private data class AmbientColors(val primary: Color, val secondary: Color, val artwork: IntArray? = null)
 
 private val fallbackCover = AmbientColors(Color(0xFFA7431B), Color(0xFF9C621F))
+internal val LocalSheetTop = staticCompositionLocalOf<androidx.compose.runtime.MutableFloatState?> { null }
+internal val sheetRadius = 28.dp
 private val canvas = Color(0xFF161210)
 
 @Composable
@@ -67,7 +78,23 @@ fun CoverBackground(
     }
     Box(Modifier.fillMaxSize().background(canvas)) {
         FluidBackground(field, playing, isScrolling, freezeDuringScroll, Modifier.matchParentSize())
-        content()
+        // Expose the same live gradient through the sheet, hiding only the page controls.
+        val sheetTop = remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+        val cutout = remember { Path() }
+        CompositionLocalProvider(LocalSheetTop provides sheetTop) {
+            Box(Modifier.fillMaxSize().drawWithContent {
+                val top = sheetTop.floatValue
+                if (top >= size.height) {
+                    drawContent()
+                } else {
+                    val radius = sheetRadius.toPx()
+                    cutout.reset()
+                    cutout.addRoundRect(RoundRect(0f, top, size.width, size.height + radius * 2,
+                        radius, radius))
+                    clipPath(cutout, ClipOp.Difference) { this@drawWithContent.drawContent() }
+                }
+            }) { content() }
+        }
     }
 }
 

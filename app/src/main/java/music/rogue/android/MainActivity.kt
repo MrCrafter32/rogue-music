@@ -46,8 +46,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -634,18 +633,22 @@ private fun TrackRow(
 internal fun TrackOptionsMenu(
     title: String, ready: Boolean, onPlayNext: () -> Unit, onAdd: () -> Unit, onRemove: (() -> Unit)? = null,
 ) {
-    // Compose the popup only after its first use, then keep it for the exit animation.
-    var menu by remember { mutableStateOf<Boolean?>(null) }
+    var menu by remember(title) { mutableStateOf(false) }
     Box {
         IconButton(onClick = { menu = true }, enabled = ready || onRemove != null) {
             Icon(Icons.Default.MoreVert, contentDescription = "Options for $title")
         }
-        if (menu != null) {
-            DropdownMenu(expanded = menu == true, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Play next") }, enabled = ready, onClick = { menu = false; onPlayNext() })
-                DropdownMenuItem(text = { Text("Add to queue") }, enabled = ready, onClick = { menu = false; onAdd() })
-                if (onRemove != null) {
-                    DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = { menu = false; onRemove() })
+        if (menu) MusicSheet(title, { menu = false }) {
+            SheetOption("Play next", ready, icon = {
+                Icon(painterResource(R.drawable.symbol_skip_next), null)
+            }) { menu = false; onPlayNext() }
+            SheetOption("Add to queue", ready, icon = {
+                Icon(painterResource(R.drawable.symbol_queue_music), null)
+            }) { menu = false; onAdd() }
+            if (onRemove != null) {
+                SheetOption("Remove from playlist", icon = { Icon(Icons.Default.Close, null) }) {
+                    menu = false
+                    onRemove()
                 }
             }
         }

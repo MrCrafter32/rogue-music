@@ -3,6 +3,7 @@ package music.rogue.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -23,8 +24,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,14 +93,17 @@ internal fun NowPlayingLibraryActions(track: Track, account: AccountModel, onRad
         IconButton(onClick = { menu = true }, enabled = !saving) {
             Icon(Icons.Outlined.MoreVert, contentDescription = "Song options")
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text(if (loadingRadio) "Loading radio…" else "Start song radio") },
-                enabled = !loadingRadio,
-                onClick = { menu = false; onRadio() },
-            )
-            DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { menu = false; dialog = true })
-            DropdownMenuItem(text = { Text("Remove like") }, onClick = { rate(false) })
+        if (menu) MusicSheet(track.title, { menu = false }, track.artist) {
+            SheetOption(if (loadingRadio) "Loading radio…" else "Start song radio", !loadingRadio,
+                icon = { WaveMark(Modifier.size(22.dp)) }) { menu = false; onRadio() }
+            SheetOption("Add to playlist", icon = { Icon(Icons.Outlined.Add, null) }) {
+                menu = false
+                dialog = true
+            }
+            if (liked) SheetOption("Remove like", icon = { Icon(Icons.Outlined.FavoriteBorder, null) }) {
+                menu = false
+                rate(false)
+            }
         }
     }
     if (dialog) AddToPlaylist(track, account) { dialog = false }
@@ -151,36 +154,30 @@ private fun AddToPlaylist(track: Track, account: AccountModel, close: () -> Unit
     LaunchedEffect(track.videoId) {
         error = libraryError { targets = account.playlistTargets(track.videoId) }
     }
-    AlertDialog(
-        onDismissRequest = { if (!saving) close() },
-        title = { Text("Add to playlist") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                when {
-                    targets == null && error == null -> CircularProgressIndicator()
-                    targets?.isEmpty() == true -> Text("YouTube Music returned no editable playlists.")
-                    else -> LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                        items(targets.orEmpty(), key = { it.id }) { target ->
-                            TextButton(modifier = Modifier.fillMaxWidth(), enabled = !saving && !target.containsTrack,
-                                onClick = {
-                                    saving = true
-                                    scope.launch {
-                                        error = libraryError {
-                                            account.editPlaylist(target.id, PlaylistChange.Add(track.videoId))
-                                        }
-                                        saving = false
-                                        if (error == null) close()
-                                    }
-                                },
-                            ) { Text(if (target.containsTrack) "${target.title} · Added" else target.title) }
+    MusicSheet("Add to playlist", close, track.title, busy = saving) {
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        when {
+            targets == null && error == null -> CircularProgressIndicator()
+            targets?.isEmpty() == true -> Text("YouTube Music returned no editable playlists.")
+            else -> LazyColumn(Modifier.heightIn(max = 520.dp)) {
+                items(targets.orEmpty(), key = { it.id }) { target ->
+                    SheetOption(target.title, !saving && !target.containsTrack,
+                        detail = if (target.containsTrack) "Added" else null,
+                        icon = { Icon(if (target.containsTrack) Icons.Outlined.Check else Icons.Outlined.Add, null) },
+                    ) {
+                        saving = true
+                        scope.launch {
+                            error = libraryError {
+                                account.editPlaylist(target.id, PlaylistChange.Add(track.videoId))
+                            }
+                            saving = false
+                            if (error == null) close()
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = close, enabled = !saving) { Text("Close") } },
-    )
+        }
+    }
 }
 
 @Composable
