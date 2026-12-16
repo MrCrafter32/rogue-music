@@ -286,6 +286,7 @@ fun AccountLibrary(
     }
     AccountList(modifier) {
         item { AccountHeading("Library") }
+        item { DeviceLibrary(onPlay) }
         if (!status.connected) {
             item { ConnectAccount(status, "Sign in to see your YouTube Music library.", onConnect) }
         } else {

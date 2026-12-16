@@ -21,6 +21,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -81,7 +82,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val http = DefaultHttpDataSource.Factory()
+        val http = DefaultDataSource.Factory(this, DefaultHttpDataSource.Factory())
         val dataSource = DataSource.Factory { AudioDataSource(http.createDataSource()) }
         val mediaSources = DefaultMediaSourceFactory(dataSource)
             .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
@@ -153,7 +154,7 @@ class PlaybackService : MediaSessionService() {
                 val item = player.currentMediaItem ?: return
                 urls.remove(item.mediaId)
                 val failures = generateSequence<Throwable>(error) { it.cause }
-                if (item.localConfiguration?.mimeType != MimeTypes.APPLICATION_M3U8 &&
+                if (!isDeviceTrack(item.mediaId) && item.localConfiguration?.mimeType != MimeTypes.APPLICATION_M3U8 &&
                     failures.any { it is TrackUnavailable || (it is InvalidResponseCodeException && it.responseCode == 403) }
                 ) {
                     val index = player.currentMediaItemIndex
@@ -308,7 +309,7 @@ class PlaybackService : MediaSessionService() {
             if (!playbackSettings.getBoolean(AUTOPLAY, false) || player.shuffleModeEnabled ||
                 player.repeatMode != Player.REPEAT_MODE_OFF
             ) return@launch
-            if (seed == null) return@launch
+            if (seed == null || isDeviceTrack(seed.mediaId)) return@launch
             val cookie = sessionCookie()
             val tracks = try {
                 withContext(Dispatchers.IO) { radioTracks(seed.mediaId, cookie) }
@@ -338,7 +339,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun MediaItem.resolveTrackUri(): MediaItem = buildUpon()
         .setMimeType(null)
-        .setUri(Uri.Builder().scheme(TRACK_SCHEME).authority("track").appendPath(mediaId).build())
+        .setUri(Uri.Builder().scheme(TRACK_SCHEME).authority(if (isDeviceTrack(mediaId)) "device" else "track").appendPath(mediaId).build())
         .build()
 
     private fun playBrowseTrack(item: MediaItem) {
@@ -408,6 +409,11 @@ class PlaybackService : MediaSessionService() {
         override fun open(dataSpec: DataSpec): Long {
             loadId = loadSequence.incrementAndGet()
             val host = dataSpec.uri.host
+            if (dataSpec.uri.scheme == TRACK_SCHEME && host == "device") {
+                val localId = dataSpec.uri.lastPathSegment ?: throw IOException("Missing device track")
+                if (!isDeviceTrack(localId)) throw IOException("Invalid device track")
+                return upstream.open(dataSpec.withUri(Uri.fromFile(deviceAudioFile(localId))))
+            }
             if (dataSpec.uri.scheme == "https" &&
                 (host?.endsWith(".googlevideo.com") == true || host == "manifest.google.com")
             ) {
@@ -561,7 +567,7 @@ class PlaybackService : MediaSessionService() {
                     }
                     if (customCommand == PLAY_BROWSE_TRACK) {
                         val item = MediaItem.fromBundle(args)
-                        if (!VIDEO_ID.matches(item.mediaId)) {
+                        if (!isPlayableId(item.mediaId)) {
                             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
                         }
                         playBrowseTrack(item)
@@ -583,7 +589,7 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> {
-            if (controller.packageName != packageName || mediaItems.any { !VIDEO_ID.matches(it.mediaId) }) {
+            if (controller.packageName != packageName || mediaItems.any { !isPlayableId(it.mediaId) }) {
                 return Futures.immediateFailedFuture(IllegalArgumentException("Unknown media item."))
             }
             return Futures.immediateFuture(mediaItems.mapTo(mutableListOf()) { item ->

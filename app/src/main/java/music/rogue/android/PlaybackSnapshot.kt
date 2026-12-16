@@ -33,7 +33,7 @@ internal class PlaybackSnapshotStore(context: Context) {
                     artworkUrl = item.optString("artwork").takeIf { it.startsWith("https://") },
                     album = item.optString("album").takeIf { it.isNotEmpty() },
                 )
-                require(VIDEO_ID.matches(track.videoId))
+                require(isPlayableId(track.videoId))
                 track.toMediaItem(item.optBoolean("autoplay"))
             }
             PlaybackSnapshot(items, index, prefs.getLong("position", 0).coerceAtLeast(0))

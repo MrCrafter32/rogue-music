@@ -107,7 +107,12 @@ fun TrackPlayer(
             if (atLyrics) {
                 TextButton(onClick = { scope.launch { list.animateScrollToItem(0) } }) { Text("Album art") }
             }
-            NowPlayingLibraryActions(track, account, onRadio, loadingRadio)
+            if (!isDeviceTrack(track.videoId)) NowPlayingLibraryActions(track, account, onRadio, loadingRadio)
+        }
+        if (isDeviceTrack(track.videoId)) {
+            NowPlayingAlbum(track, state, playback, Modifier.weight(1f))
+            PlaybackDock(track, state, playback, expanded = true, onExpand = {}, onQueue = onQueue)
+            return@Column
         }
         NowPlayingLyrics(track, state, playback, list, Modifier.fillMaxWidth().weight(1f)) {
             Column(Modifier.fillParentMaxHeight(.76f).fillMaxWidth()) {
@@ -196,6 +201,7 @@ private fun NowPlayingDetails(
         if (state.error) {
             Text("Couldn't play the track.", color = MaterialTheme.colorScheme.error)
             TextButton(onClick = playback::retry) { Text("Try again") }
+            if (isDeviceTrack(track.videoId)) return
             val uriHandler = LocalUriHandler.current
             val watchUrl = Uri.parse("https://music.youtube.com/watch").buildUpon()
                 .appendQueryParameter("v", track.videoId).build().toString()
