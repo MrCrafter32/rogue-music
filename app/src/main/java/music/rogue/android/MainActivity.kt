@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = palette) {
                 Surface(Modifier.fillMaxSize()) {
-                    RogueMusic(playerRequests)
+                    RogueMusic(playerRequests, onPlayerRequestHandled = { playerRequests = 0 })
                 }
             }
         }
@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun RogueMusic(
     playerRequests: Int,
+    onPlayerRequestHandled: () -> Unit,
     model: SearchModel = viewModel(),
     playback: PlaybackModel = viewModel(),
     account: AccountModel = viewModel(),
@@ -206,6 +207,7 @@ private fun RogueMusic(
     }
     val play = { result: Track ->
         if (player.ready) {
+            focus.clearFocus()
             returnFromPlayer = screen
             playback.play(result)
             screen = "player"
@@ -241,9 +243,12 @@ private fun RogueMusic(
         }
     }
     LaunchedEffect(playerRequests) {
-        if (playerRequests > 0 && screen != "player") {
-            returnFromPlayer = activeTab
-            screen = "player"
+        if (playerRequests > 0) {
+            if (screen != "player") {
+                returnFromPlayer = screen
+                screen = "player"
+            }
+            onPlayerRequestHandled()
         }
     }
     LaunchedEffect(accountStatus.connected) {
@@ -301,12 +306,18 @@ private fun RogueMusic(
                             screen = "player"
                         }
                     }, openCollection, player.ready, playback::enqueue, collectionListState, startRadio, loadingRadio)
-                } else if (page == "player" && track != null) {
-                    TrackPlayer(track, player, playback, account, back, openQueue, Modifier.widthIn(max = 960.dp),
-                        onRadio = { startRadio(track) }, loadingRadio = loadingRadio)
+                } else if (page == "player") {
+                    if (track != null) {
+                        TrackPlayer(track, player, playback, account, back, openQueue, Modifier.widthIn(max = 960.dp),
+                            onRadio = { startRadio(track) }, loadingRadio = loadingRadio)
+                    } else {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            TextButton(onClick = back) { Text("Back to browsing") }
+                        }
+                    }
                 } else if (page == "queue") {
                     QueueScreen(player, playback, back, Modifier.widthIn(max = 760.dp))
-                } else {
+                } else if (page == "search") {
                     Column(
                         modifier = Modifier.widthIn(max = 760.dp).fillMaxSize(),
                     ) {
