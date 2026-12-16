@@ -34,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -311,7 +313,7 @@ fun AccountLibrary(
 }
 
 @Composable
-internal fun AccountScreen(
+internal fun SettingsScreen(
     model: AccountModel,
     playback: PlaybackModel,
     onConnect: () -> Unit,
@@ -325,7 +327,7 @@ internal fun AccountScreen(
     val profile = status.profile
     var confirm by remember(status.connected) { mutableStateOf(false) }
     AccountList(Modifier.widthIn(max = 600.dp)) {
-        item { AccountHeading("Account") }
+        item { AccountHeading("Settings") }
         item {
             Row(
                 Modifier.fillMaxWidth().background(
@@ -359,15 +361,18 @@ internal fun AccountScreen(
         }
         item {
             Column {
-                Text("Settings", style = MaterialTheme.typography.titleLarge)
-                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                Text("Playback", style = MaterialTheme.typography.titleLarge)
+                Row(Modifier.fillMaxWidth().toggleable(
+                    value = player.autoplay, enabled = player.ready, role = Role.Switch,
+                    onValueChange = playback::setAutoplay,
+                ).padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Autoplay", style = MaterialTheme.typography.titleMedium)
                         Text("Play similar songs when the queue ends", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = player.autoplay, enabled = player.ready, onCheckedChange = playback::setAutoplay)
+                    Switch(checked = player.autoplay, enabled = player.ready, onCheckedChange = null)
                 }
                 Row(Modifier.fillMaxWidth().clickable { showSources = true }.padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -380,6 +385,7 @@ internal fun AccountScreen(
                 }
             }
         }
+        item { DeviceFolders() }
         if (status.connected) {
             item { TextButton(onClick = { confirm = true }) { Text("Sign out") } }
         } else {

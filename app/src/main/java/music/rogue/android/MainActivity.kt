@@ -100,7 +100,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
 import music.rogue.core.AccountCollection
 import music.rogue.core.SearchCategory
@@ -294,7 +294,7 @@ private fun RogueMusic(
                 } else if (page == "home") {
                     AccountHome(account, homeListState, { screen = "signin" }, play, openCollection)
                 } else if (page == "account") {
-                    AccountScreen(account, playback) { screen = "signin" }
+                    SettingsScreen(account, playback) { screen = "signin" }
                 } else if (page == "library") {
                     AccountLibrary(account, libraryKind, { libraryKind = it }, { screen = "signin" }, play, openCollection)
                 } else if (page == "collection") {
@@ -569,7 +569,7 @@ private fun BottomTabs(activeTab: String, onSelect: (String) -> Unit) {
         Triple("home", "Home", Icons.Outlined.Home),
         Triple("search", "Search", Icons.Outlined.Search),
         Triple("library", "Library", Icons.AutoMirrored.Outlined.List),
-        Triple("account", "Account", Icons.Outlined.Person),
+        Triple("account", "Settings", Icons.Outlined.Settings),
     )
     Row(
         Modifier.widthIn(max = 540.dp).fillMaxWidth().height(58.dp).padding(horizontal = 12.dp, vertical = 4.dp)
