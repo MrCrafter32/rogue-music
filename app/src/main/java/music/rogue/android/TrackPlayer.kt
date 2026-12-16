@@ -1,6 +1,7 @@
 package music.rogue.android
 
 import android.net.Uri
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
@@ -195,6 +196,10 @@ private fun NowPlayingDetails(
         if (state.error) {
             Text("Couldn't play the track.", color = MaterialTheme.colorScheme.error)
             TextButton(onClick = playback::retry) { Text("Try again") }
+            val uriHandler = LocalUriHandler.current
+            val watchUrl = Uri.parse("https://music.youtube.com/watch").buildUpon()
+                .appendQueryParameter("v", track.videoId).build().toString()
+            TextButton(onClick = { uriHandler.openUri(watchUrl) }) { Text("Open in YouTube Music") }
         }
     }
 }
