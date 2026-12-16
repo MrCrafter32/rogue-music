@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = palette) {
                 Surface(Modifier.fillMaxSize()) {
                     RogueMusic(playerRequests, onPlayerRequestHandled = { playerRequests = 0 })
+                    UpdatePrompt()
                 }
             }
         }

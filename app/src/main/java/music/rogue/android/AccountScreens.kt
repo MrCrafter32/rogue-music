@@ -414,6 +414,7 @@ internal fun SettingsScreen(
             }
         }
         item { DeviceFolders() }
+        item { UpdateSettings() }
         if (status.connected) {
             item { TextButton(onClick = { confirm = true }) { Text("Sign out") } }
         } else {
